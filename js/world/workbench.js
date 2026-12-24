@@ -147,10 +147,20 @@ export function buildWorkbench({ scene, interaction, store, game, controls }) {
   // ── 玻璃櫃（M02）──────────────────────────────────────────
   const cabinet = new THREE.Group();
   cabinet.position.set(WEST + 0.34, 0, 2.3);
-  const cabBody = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.1, 0.9), M.wood({ color: 0x4a3520 }));
-  cabBody.position.y = 0.55;
-  cabinet.add(cabBody);
-  const cabGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.7), M.glass({ opacity: 0.24 }));
+  // 底座＋背板＋側板圍出一格，玻璃後面才真的看得到杖尖
+  const cabWood = M.wood({ color: 0x4a3520 });
+  for (const [w, h, d, x, y, z] of [
+    [0.6, 0.38, 0.9, 0, 0.19, 0], [0.04, 0.72, 0.9, -0.28, 0.74, 0],
+    [0.6, 0.72, 0.04, 0, 0.74, 0.43], [0.6, 0.72, 0.04, 0, 0.74, -0.43]
+  ]) {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cabWood);
+    board.position.set(x, y, z);
+    cabinet.add(board);
+  }
+  const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.07, 0.34), M.velvet({ color: 0x7c2233, emissive: 0x2a0c12 }));
+  cushion.position.set(0.08, 0.415, 0);
+  cabinet.add(cushion);
+  const cabGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.7), M.glass({ opacity: 0.12 }));
   cabGlass.position.set(0.31, 0.72, 0);
   cabGlass.rotation.y = Math.PI / 2;
   cabinet.add(cabGlass);
@@ -159,12 +169,12 @@ export function buildWorkbench({ scene, interaction, store, game, controls }) {
   cabinet.add(cabTop);
   // 內部的杖尖
   const wandTip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.16, 10), brass);
-  wandTip.position.set(0.02, 0.74, -0.24);
-  wandTip.rotation.z = deg(90);
+  wandTip.position.set(0.08, 0.475, 0);
+  wandTip.rotation.x = deg(90);
   cabinet.add(wandTip);
   const keyhole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.04, 10), M.darkMetal());
   keyhole.rotation.z = deg(90);
-  keyhole.position.set(0.31, 0.5, 0.34);
+  keyhole.position.set(0.31, 0.26, 0);
   cabinet.add(keyhole);
   group.add(cabinet);
   controls.addBoxCollider(cabinet.position.x, cabinet.position.z, 0.7, 1.0);

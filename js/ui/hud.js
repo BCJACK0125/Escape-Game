@@ -117,6 +117,7 @@ export function createHUD({ onJournal, onHint, onMenu }) {
     toast(text, ms = 2600) {
       const node = el('div.toast', { text });
       toasts.appendChild(node);
+      while (toasts.children.length > 3) toasts.firstChild.remove();   // 連點鏡架時不要疊成一長串
       requestAnimationFrame(() => node.classList.add('is-in'));
       setTimeout(() => {
         node.classList.remove('is-in');

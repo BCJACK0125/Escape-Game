@@ -3,7 +3,7 @@
 
 import THREE from '../core/three.js';
 import { ROOM } from '../config.js';
-import { M, posterTexture, posterUVTexture, portraitTexture, sigilTexture, labelTexture } from './materials.js';
+import { M, starChartTexture, posterTexture, posterUVTexture, portraitTexture, sigilTexture, labelTexture } from './materials.js';
 import { ANSWERS, MIRROR_MARKS } from '../config.js';
 import { damp, deg } from '../core/util.js';
 
@@ -118,14 +118,16 @@ export function buildGallery({ scene, interaction, store, game, uv }) {
     })
   );
   mirrorGlass.position.z = 0.05;
+  mirrorGlass.userData.__noHighlight = true;    // 指到時只亮木框，鏡面和後面的星圖維持原樣
   mirrorFrame.add(mirrorGlass);
   // 鏡後星圖：亮燈後才透出來
   const starGlow = new THREE.Mesh(
     new THREE.PlaneGeometry(0.98, 1.28),
     new THREE.MeshStandardMaterial({
-      color: 0x101a2a, emissive: 0x2f5f9a, emissiveIntensity: 0, transparent: true, opacity: 0.9
+      color: 0x101a2a, emissive: 0xffffff, emissiveMap: starChartTexture(), emissiveIntensity: 0, transparent: true, opacity: 0.9
     })
   );
+  starGlow.userData.__noHighlight = true;
   starGlow.position.z = 0.052;
   mirrorFrame.add(starGlow);
   group.add(mirrorFrame);
@@ -248,7 +250,7 @@ export function buildGallery({ scene, interaction, store, game, uv }) {
     })
   );
   sunSigil.rotation.x = deg(90);
-  sunSigil.position.set(0, 0, 0.02);
+  sunSigil.position.set(0, 0, 0.1);
   sunSigil.visible = false;
   frameGroup.add(sunSigil);
   group.add(frameGroup);
@@ -359,7 +361,7 @@ export function buildGallery({ scene, interaction, store, game, uv }) {
 
       if (doorOpen > 0) {
         frameDoor.rotation.y = damp(frameDoor.rotation.y, deg(-105), 3, dt);
-        sunSigil.rotation.z += dt * 0.6;
+        sunSigil.rotation.z = Math.sin(elapsed * 1.1) * 0.45;   // 正面朝人輕輕擺動
         sunSigil.position.y = Math.sin(elapsed * 1.6) * 0.012;
       }
     }

@@ -55,13 +55,13 @@ export function registerConverge(ctx, reg) {
     hud.setCinematic(false);
     hud.flash('ok');
     world.room.setAct(2);              // 光線往房間中央收
+    hud.setObjective(store.pick('自動機的手上有三份日誌', '比較自動機手上的三份排練日誌'));
     await ctx.cinema.interlude({
       kicker: '第 二 幕',
       title: '重演',
       sub: '把房間恢復成最後一場排練開始前的樣子'
     });
     await hud.sequence(SCRIPT.journalReveal, 3200);
-    if (!store.isDone('G02')) hud.setObjective(store.pick('自動機的手上有三份日誌', '比較自動機手上的三份排練日誌'));
   });
 
   // ── G02 日誌差異 ──────────────────────────────────────────

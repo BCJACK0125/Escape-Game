@@ -238,8 +238,8 @@ export function posterUVTexture(index) {
     ctx.shadowColor = '#5fb8ff';
     ctx.shadowBlur = 18;
     ctx.lineCap = 'round';
-    const eye = (cx, closed) => {
-      ctx.lineWidth = 11;
+    const eye = (cx, closed, width) => {
+      ctx.lineWidth = width;
       ctx.beginPath();
       if (closed) {
         ctx.moveTo(cx - 78, -6); ctx.quadraticCurveTo(cx, 46, cx + 78, -6); ctx.stroke();
@@ -251,11 +251,41 @@ export function posterUVTexture(index) {
         ctx.beginPath(); ctx.arc(cx, -2, 25, 0, Math.PI * 2); ctx.fill();
       }
     };
-    eye(-106, mode === 'left' || mode === 'both');
-    eye(106, mode === 'right' || mode === 'both');
+    const pair = (width) => {
+      eye(-106, mode === 'left' || mode === 'both', width);
+      eye(106, mode === 'right' || mode === 'both', width);
+    };
+    // 先墊一層深紫描邊：海報中央是淺色紙，只有亮線的話看不出哪隻眼睛閉著
+    ctx.strokeStyle = ctx.fillStyle = 'rgba(28,10,74,0.92)';
+    ctx.shadowBlur = 0;
+    pair(28);
+    ctx.strokeStyle = ctx.fillStyle = '#b4f0ff';
+    ctx.shadowBlur = 14;
+    pair(12);
     return toTexture(c);
   });
 }
+
+/** 單向鏡後面透出來的星圖 */
+export const starChartTexture = () => memo('star-chart', () => {
+  const { c, ctx } = canvas2d(392, 512);
+  const bg = ctx.createRadialGradient(196, 240, 30, 196, 256, 330);
+  bg.addColorStop(0, '#2c5c96');
+  bg.addColorStop(1, '#0c1c36');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 392, 512);
+  ctx.strokeStyle = 'rgba(200,225,255,0.28)';
+  ctx.lineWidth = 2;
+  for (const r of [70, 130, 190]) { ctx.beginPath(); ctx.arc(196, 256, r, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.fillStyle = '#cfe3ff';
+  for (let i = 0; i < 70; i++) { ctx.globalAlpha = 0.25 + (i % 5) * 0.12; ctx.fillRect((i * 97) % 380 + 6, (i * 151) % 500 + 6, 2, 2); }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#fff3cf';
+  ctx.shadowColor = '#ffe39a';
+  ctx.shadowBlur = 16;
+  for (const [x, y] of [[92, 120], [188, 214], [126, 330], [292, 142], [250, 292], [300, 384]]) { ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill(); }
+  return toTexture(c);
+});
 
 /** 牆上的隱形字跡：一個大字＋一行小字 */
 export function inkTexture(char, line) {

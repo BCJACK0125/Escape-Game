@@ -239,12 +239,18 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
   group.add(finale);
 
   const niche = new THREE.Group();
-  niche.position.set(0, NICHE_Y, ROOM.halfD - 0.24);
+  niche.position.set(0, NICHE_Y, ROOM.halfD - 0.48);   // 整座在幕前，布幕的皺褶不會穿進櫃子裡
   const nicheBox = new THREE.Mesh(
     new THREE.BoxGeometry(1.5, 1.0, 0.4),
-    new THREE.MeshStandardMaterial({ color: 0x120f14, roughness: 0.95, emissive: 0x1a1204, emissiveIntensity: 0 })
+    // 只畫內壁：從正面看進去是一個櫃子，不是一塊把內容物包住的實心磚
+    new THREE.MeshStandardMaterial({ color: 0x3a2417, roughness: 0.95, emissive: 0x5a3516, emissiveIntensity: 0, side: THREE.BackSide })
   );
   niche.add(nicheBox);
+  for (const [w, h, x, y] of [[1.63, 0.06, 0, 0.535], [1.63, 0.06, 0, -0.535], [0.06, 1.13, 0.785, 0], [0.06, 1.13, -0.785, 0]]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.42), wood);
+    rail.position.set(x, y, 0);
+    niche.add(rail);
+  }
   const nicheDoor = new THREE.Group();
   const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.02, 0.05), M.velvet());
   doorPanel.position.x = -0.75;
@@ -253,8 +259,8 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
   niche.add(nicheDoor);
 
   const projector = new THREE.Group();
-  projector.position.set(0, -0.16, -0.06);
-  const projBody = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.26), M.darkMetal({ color: 0x2a2730 }));
+  projector.position.set(0, -0.3, -0.02);
+  const projBody = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.26), M.darkMetal({ color: 0x4a4550, emissive: 0x1c1712 }));
   projector.add(projBody);
   const projLens = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 16), brass);
   projLens.rotation.x = deg(90);
@@ -271,9 +277,18 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
   const reels = ['reveal', 'protect'].map((kind, i) => {
     const reel = new THREE.Group();
     reel.position.set(i === 0 ? -0.48 : 0.48, 0.06, 0.0);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.035, 24), M.darkMetal({ color: 0x1e1c22 }));
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.035, 24), M.darkMetal({ color: 0x4a4550, emissive: 0x1c1712 }));
     disc.rotation.x = deg(90);
     reel.add(disc);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.012, 8, 28), brass);
+    reel.add(rim);
+    for (let k = 0; k < 5; k++) {              // 片盤的鏤空
+      const a = (k / 5) * Math.PI * 2;
+      const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.04, 14), M.velvet({ color: 0x0c0a0c }));
+      hole.rotation.x = deg(90);
+      hole.position.set(Math.cos(a) * 0.075, Math.sin(a) * 0.075, 0);
+      reel.add(hole);
+    }
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.045, 14), brass);
     hub.rotation.x = deg(90);
     reel.add(hub);
@@ -284,7 +299,8 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
         emissive: 0x1a1408, emissiveIntensity: 1.2
       })
     );
-    tag.position.set(0, -0.18, 0.02);
+    tag.position.set(0, -0.2, -0.05);
+    tag.rotation.y = Math.PI;                  // 玩家站在北側，字要朝著他
     reel.add(tag);
     niche.add(reel);
 
@@ -301,15 +317,21 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
 
   // 櫃內鍵盤（F01）
   const finaleKeypad = new THREE.Group();
-  finaleKeypad.position.set(0, 0.3, -0.16);
+  finaleKeypad.position.set(0, 0.12, -0.14);
   const fkPad = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.03), M.darkMetal({ color: 0x23222a }));
   finaleKeypad.add(fkPad);
   const fkScreen = new THREE.Mesh(
     new THREE.PlaneGeometry(0.3, 0.05),
     new THREE.MeshStandardMaterial({ color: 0x08120c, emissive: 0x35d68a, emissiveIntensity: 0.8 })
   );
-  fkScreen.position.set(0, 0.04, 0.018);
+  fkScreen.position.set(0, 0.04, -0.018);
+  fkScreen.rotation.y = Math.PI;
   finaleKeypad.add(fkScreen);
+  for (let k = 0; k < 10; k++) {
+    const key = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.034, 0.012), M.darkMetal({ color: 0x8d8576 }));
+    key.position.set(-0.116 + (k % 5) * 0.058, -0.012 - Math.floor(k / 5) * 0.044, -0.02);
+    finaleKeypad.add(key);
+  }
   const poemTexture = (lit) => labelTexture(
     lit ? '✦ 先指路　☀ 啟舞台　☾ 最後落幕' : '＿ 先指路　＿ 啟舞台　＿ 最後落幕',
     { w: 1024, h: 158, size: 62, color: lit ? '#bfe6ff' : '#e8dcc0' }
@@ -321,7 +343,8 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
       emissive: 0x2a2008, emissiveIntensity: 1.2
     })
   );
-  poem.position.set(0, 0.42, -0.18);
+  poem.position.set(0, 0.36, -0.14);
+  poem.rotation.y = Math.PI;
   niche.add(finaleKeypad, poem);
 
   niche.visible = false;

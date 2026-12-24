@@ -225,9 +225,13 @@ export function buildSoundArchive({ scene, interaction, store, game, controls })
   // ── 耳朵雕塑 + LED 環（S04）───────────────────────────────
   const earGroup = new THREE.Group();
   earGroup.position.set(EAST - 0.28, 1.42, 3.0);
-  const pedestal = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.4, 0.4), M.darkMetal({ color: 0x25232a }));
-  pedestal.position.y = -0.72;
-  earGroup.add(pedestal);
+  // 台座分上下兩截，中間留一格給暗格
+  for (const [h, y] of [[0.63, -0.335], [0.47, -1.185]]) {
+    const pedestal = new THREE.Mesh(new THREE.BoxGeometry(0.3, h, 0.4), M.darkMetal({ color: 0x25232a }));
+    pedestal.position.y = y;
+    pedestal.userData.__noHighlight = true;   // 只讓耳朵發亮，整座台子亮起來會蓋過 LED 環
+    earGroup.add(pedestal);
+  }
   const earBase = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.06, 18), brass);
   earBase.position.y = -0.02;
   earGroup.add(earBase);
@@ -266,25 +270,32 @@ export function buildSoundArchive({ scene, interaction, store, game, controls })
   interaction.add(earGroup, {
     id: 'ear-sculpture',
     label: '耳朵雕塑',
-    hint: () => (store.isDone('S04') ? '它已經聽夠了' : '讓房間聽一次寂靜'),
+    hint: '讓房間聽一次寂靜',
     distance: 2.4,
+    enabled: () => !store.isDone('S04'),      // 聽完就讓開，準心才對得到底下彈開的暗格
     onClick: () => game.trigger('S04')
   });
 
   // ── 暗格 + 迷你留聲機 + 月亮徽記（S05）───────────────────
   const compartment = new THREE.Group();
   compartment.position.set(EAST - 0.2, 0.62, 3.0);
-  const hatch = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.46), wood);
+  const hatch = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.31, 0.42), M.darkMetal({ color: 0x2c2931 }));
+  hatch.position.x = -0.285;
   compartment.add(hatch);
   const cavity = new THREE.Mesh(
-    new THREE.BoxGeometry(0.26, 0.3, 0.42),
-    new THREE.MeshStandardMaterial({ color: 0x0b0a0c, roughness: 1, emissive: 0x1a1204, emissiveIntensity: 0 })
+    new THREE.BoxGeometry(0.34, 0.3, 0.4),
+    new THREE.MeshStandardMaterial({ color: 0x4a2f1c, roughness: 1, emissive: 0x6b4518, emissiveIntensity: 0, side: THREE.BackSide })
   );
-  cavity.position.x = -0.16;
+  cavity.position.x = -0.1;
   compartment.add(cavity);
+  for (const dz of [-0.205, 0.205]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.31, 0.012), M.darkMetal({ color: 0x25232a }));
+    wall.position.set(-0.1, 0, dz);
+    compartment.add(wall);
+  }
 
   const miniGram = new THREE.Group();
-  miniGram.position.set(-0.16, -0.04, 0);
+  miniGram.position.set(-0.16, -0.1, -0.07);
   const mgBox = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.16), M.wood({ color: 0x5c3f24 }));
   miniGram.add(mgBox);
   const mgHorn = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.07, 0.16, 14, 1, true), brass);
@@ -306,8 +317,9 @@ export function buildSoundArchive({ scene, interaction, store, game, controls })
       emissive: 0x8fa9c4, emissiveIntensity: 0.7
     })
   );
-  moonSigil.rotation.set(deg(90), 0, 0);
-  moonSigil.position.set(-0.16, -0.02, 0.14);
+  moonSigil.rotation.set(0, 0, deg(90));      // 正面朝房間
+  moonSigil.scale.setScalar(0.8);
+  moonSigil.position.set(-0.2, -0.02, 0.11);
   moonSigil.visible = false;
   compartment.add(moonSigil);
   group.add(compartment);
@@ -407,10 +419,9 @@ export function buildSoundArchive({ scene, interaction, store, game, controls })
           r.bell.rotation.z = Math.sin(elapsed * 16) * 0.14 * r.swing;
         }
       });
-      hatch.rotation.y = damp(hatch.rotation.y, hatchOpen ? deg(-96) : 0, 3, dt);
-      hatch.position.z = damp(hatch.position.z, hatchOpen ? -0.22 : 0, 3, dt);
+      hatch.position.y = damp(hatch.position.y, hatchOpen ? -0.31 : 0, 3, dt);   // 門板往下滑開
       if (moonSigil.visible) {
-        moonSigil.rotation.z += dt * 0.7;
+        moonSigil.rotation.y = Math.sin(elapsed * 1.3) * 0.45;
         moonSigil.position.y = -0.02 + Math.sin(elapsed * 1.8) * 0.01;
       }
       if (silence > 0 && silence < 1) {

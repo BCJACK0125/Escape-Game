@@ -21,7 +21,7 @@ export const PLAYER = {
   pitchLimit: 1.35,
   bobAmount: 0.022,
   bobSpeed: 7,             // 每公尺累積的相位；2π 為一步（約 0.9 m）
-  spawn: { x: -1.0, z: 3.3, yaw: 1.47 }  // 站在幕前，面向西南角的長桌（桌燈是開場唯一亮源）
+  spawn: { x: -1.0, z: 3.3, yaw: 1.47, pitch: -0.2 }  // 站在幕前，面向西南角的長桌（桌燈是開場唯一亮源）
 };
 
 export const INTERACT = {

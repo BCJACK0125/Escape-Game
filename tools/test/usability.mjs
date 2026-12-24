@@ -40,6 +40,30 @@ const ok = await withPage(8831, async (page, errors) => {
     // 以 1920×1080、垂直視角 62° 估算螢幕上的像素大小
     const pxPerRad = 1080 / (62 * Math.PI / 180);
 
+    // 不屬於自己的實心方塊（BackSide 只畫內壁、透明的看得穿，都不算）
+    const solids = [];
+    ctx.scene.traverse((o) => {
+      if (!o.isMesh || !o.material || o.userData?.__hitProxy) return;
+      if (!/Box/.test(o.geometry?.type || o.geometry?.constructor?.name || '')) return;
+      if (o.material.visible === false || o.material.transparent || o.material.side === 1) return;
+      // 斜放的（例如打開一半的門）外框盒會比實物胖，容易誤判，跳過
+      const square = (a) => { const q = Math.abs(a || 0) % (Math.PI / 2); return Math.min(q, Math.PI / 2 - q) < 0.05; };
+      for (let n = o; n; n = n.parent) if (n.rotation && !(square(n.rotation.x) && square(n.rotation.y) && square(n.rotation.z))) return;
+      solids.push(o);
+    });
+    const owns = (root, node) => { for (let n = node; n; n = n.parent) if (n === root) return true; return false; };
+    const buriedIn = (entry) => {
+      // 只看有實體的部分；純命中框（感應區）本來就看不見
+      const own = [];
+      entry.object.traverse?.((o) => { if (o.isMesh && o.material?.visible !== false && !o.userData?.__hitProxy) own.push(stub.worldBox(o)); });
+      if (!own.length) return false;
+      return solids.some((m) => {
+        if (owns(entry.object, m)) return false;
+        const b = stub.worldBox(m);
+        return own.every((p) => p.center.every((c, i) => Math.abs(c - b.center[i]) + p.half[i] * 0.5 < b.half[i]));
+      });
+    };
+
     const rows = registry.map((entry) => {
       const box = stub.worldBox(
         entry.object.isMesh ? entry.object
@@ -107,6 +131,7 @@ const ok = await withPage(8831, async (page, errors) => {
         id: entry.opts.id || '(未命名)',
         label: typeof entry.opts.label === 'function' ? entry.opts.label() : entry.opts.label,
         hasHint: !!entry.opts.hint,
+        buried: buriedIn(entry),
         height: aim[1],
         size: size.map((v) => +v.toFixed(2)),
         nearest: +best.toFixed(2),
@@ -118,10 +143,11 @@ const ok = await withPage(8831, async (page, errors) => {
       };
     });
 
-    return { rows, spots: spots.length };
+    return { rows, spots: spots.length, solids: solids.length };
   });
 
   const rows = result.rows;
+  const solidsCount = result.solids;
   const checks = [];
   const add = (l, v, n = '') => checks.push([l, !!v, n]);
 
@@ -147,6 +173,8 @@ const ok = await withPage(8831, async (page, errors) => {
     unreachable.map((r) => `${r.id} 最近 ${r.nearest}m > 門檻 ${r.distance}m`).join('；') || '全部可觸及');
   add('每個互動點在螢幕上都夠大（短邊 ≥ 14px）', tooSmall.length === 0,
     tooSmall.map((r) => `${r.id} ${r.pxBig}×${r.pxSmall}px`).join('；') || '全部足夠');
+  const buried = rows.filter((r) => r.buried);
+  add('沒有互動點被埋在實心方塊裡', solidsCount > 40 && buried.length === 0, buried.map((r) => r.id).join('；') || `比對 ${solidsCount} 個實心方塊`);
   add('沒有互動點需要仰頭超過 42°', tooHigh.length === 0,
     tooHigh.map((r) => `${r.id} 仰角 ${r.pitch.toFixed(0)}°`).join('；') || '全部合理');
   add('每個互動點都有名稱', noLabel.length === 0, noLabel.map((r) => r.id).join('；') || '全部有');

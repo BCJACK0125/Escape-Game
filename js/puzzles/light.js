@@ -105,7 +105,7 @@ export function registerLight(ctx, reg) {
       store.complete('L02');
       hud.setObjective(store.pick('鏡子後面有東西亮著', '看看單向鏡後面亮著什麼（北牆右側）'));
       hud.say('鏡子後面亮起來了。', 3400);
-      controls.glideTo([5.25, 1.62, -3.9], { hold: 1.1 });
+      controls.glideTo([5.25, 1.62, -3.9], { hold: 1.1, move: [5.2, -2.3] });   // 站到鐘繩內側，鏡子前面才沒有東西擋著
     }
   });
 

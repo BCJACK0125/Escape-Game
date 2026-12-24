@@ -279,10 +279,11 @@ export function createControls({ camera, dom, engine, store }) {
     lockPointer() { dom.requestPointerLock?.(); },
     unlockPointer() { document.exitPointerLock?.(); },
     toggleLock() { locked ? this.unlockPointer() : this.lockPointer(); },
-    teleport(x, z, newYaw) {
+    teleport(x, z, newYaw, newPitch) {
       camera.position.x = x;
       camera.position.z = z;
       if (typeof newYaw === 'number') yaw = newYaw;
+      if (typeof newPitch === 'number') pitch = newPitch;
       velocity.set(0, 0, 0);
     },
     lookAt(target) {

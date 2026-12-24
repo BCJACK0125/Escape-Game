@@ -318,5 +318,6 @@ export const PCFSoftShadowMap = 2;
 export const ACESFilmicToneMapping = 4;
 export const DoubleSide = 2;
 export const FrontSide = 0;
+export const BackSide = 1;
 export const RepeatWrapping = 1000;
 export const MathUtils = { degToRad: (d) => (d * Math.PI) / 180, clamp: (v, a, b) => Math.min(b, Math.max(a, v)) };

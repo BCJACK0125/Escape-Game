@@ -238,7 +238,7 @@ node tools/test/all.mjs sim       # 只跑三段玩家視角模擬
 node tools/test/overlay.mjs       # 遮罩與點擊穿透（防止「畫面全黑」重演）
 node tools/test/lighting.mjs      # 燈光預算：太暗與過曝的雙向保護
 node tools/test/maze.mjs          # 磁鐵迷宮的連通性（曾經出過無解的迷宮）
-node tools/test/usability.mjs     # 可用性稽核：每個互動點的螢幕大小、可及性、仰角
+node tools/test/usability.mjs     # 可用性稽核：每個互動點的螢幕大小、可及性、仰角、有沒有被實心方塊埋住
 node tools/test/touch.mjs         # 螢幕搖桿、多點觸控、亮度設定
 node tools/test/prototype.mjs     # 單一檔案原型
 node tools/test/robustness.mjs    # 韌性檢查（錯誤輸入、存讀檔、倒數結束、雙結局）

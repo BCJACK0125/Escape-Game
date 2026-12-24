@@ -197,7 +197,7 @@ async function startGame({ fresh, mode = 'standard', prelude = fresh }) {
     // （玩家一開始就跳過的話，不必多等）
     await Promise.race([film, wait(250)]);
     buildWorld();
-    controls.teleport(PLAYER.spawn.x, PLAYER.spawn.z, PLAYER.spawn.yaw);
+    controls.teleport(PLAYER.spawn.x, PLAYER.spawn.z, PLAYER.spawn.yaw, PLAYER.spawn.pitch);
     if (cinema.active) {
       await Promise.race([film, wait(500)]);
       if (cinema.active) engine.setSuspended(true);
@@ -210,7 +210,7 @@ async function startGame({ fresh, mode = 'standard', prelude = fresh }) {
     if (fresh) fadeInFromBlack();
   }
 
-  controls.teleport(PLAYER.spawn.x, PLAYER.spawn.z, PLAYER.spawn.yaw);
+  controls.teleport(PLAYER.spawn.x, PLAYER.spawn.z, PLAYER.spawn.yaw, PLAYER.spawn.pitch);
   hud.setVisible(true);
   touch?.apply();
   hud.refreshSigils();

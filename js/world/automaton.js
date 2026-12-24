@@ -184,7 +184,12 @@ export function buildAutomaton({ scene, interaction, store, game, controls, came
   hatchInner.position.x = -0.02;
   hatchInner.visible = false;
   sideHatch.add(hatchInner);
+  const slotWand = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.34, 12), M.wood({ color: 0x3a2417 }));
+  slotWand.position.x = -0.045;
+  slotWand.visible = false;
+  sideHatch.add(slotWand);
   group.add(sideHatch);
+  let armLift = 0;            // 側腹打開時，左臂往前抬，把凹槽讓出來
 
   // ── 互動註冊 ──────────────────────────────────────────────
   const chestTarget = new THREE.Mesh(
@@ -288,6 +293,7 @@ export function buildAutomaton({ scene, interaction, store, game, controls, came
     },
 
     setWandInSlot() {
+      slotWand.visible = true;
       hatchInner.material.emissive.setHex(0xf0d48a);
       hatchInner.material.emissiveIntensity = 2.2;
     },
@@ -331,7 +337,8 @@ export function buildAutomaton({ scene, interaction, store, game, controls, came
       journal.visible = journalOut > 0.05;
 
       // 待機時肩膀極輕微起伏，像有呼吸
-      leftArm.root.rotation.x = Math.sin(elapsed * 0.7) * 0.02 * (0.3 + eyeLevel);
+      armLift = damp(armLift, hatchInner.visible && !slotWand.visible ? 1 : 0, 2.4, dt);
+      leftArm.root.rotation.x = -armLift * deg(78) + Math.sin(elapsed * 0.7) * 0.02 * (0.3 + eyeLevel);
     }
   };
 
