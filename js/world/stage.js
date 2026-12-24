@@ -7,6 +7,7 @@ import THREE from '../core/three.js';
 import { ROOM, ANSWERS } from '../config.js';
 import { M, footPlateTexture, labelTexture } from './materials.js';
 import { damp, deg } from '../core/util.js';
+import { buildReel } from './reelFilm.js';
 
 // 觀看點（聚光燈圓點）與視線方向：正對 -Z
 export const VIEWPOINT = { x: 0, y: 1.62, z: 3.0 };
@@ -19,12 +20,14 @@ const PROPS = {
 };
 
 // 線段的載體與其到觀看點的深度
+// 深度取在載體「前面」一點點：取在正中心的話，筆畫會被椅背、傘面、
+// 自動機的胸口整個吞掉，站對位置也讀不出來。
 const HOSTS = {
-  chair: 1.30,
-  umbrella: 1.45,
-  mirror: 2.40,
-  automaton: 4.20,
-  wall: 6.95
+  chair: 1.02,
+  umbrella: 0.93,
+  mirror: 2.18,
+  automaton: 3.78,
+  wall: 6.58
 };
 
 // 數字筆畫：u,v ∈ 0..1（v=0 在上）
@@ -38,16 +41,18 @@ const GLYPHS = {
 
 // 每個數字：角度座標中心、大小、以及每一筆畫的載體
 const DIGIT_PLAN = [
-  { ch: '2', cx: -0.70, cy: -0.67, w: 0.17, h: 0.30, hosts: 'chair' },
+  { ch: '2', cx: -0.64, cy: -0.31, w: 0.17, h: 0.30, hosts: 'chair' },
   { ch: '5', cx: -0.38, cy: -0.02, w: 0.17, h: 0.30, hosts: 'wall' },
   { ch: '1', cx: -0.02, cy: -0.02, w: 0.14, h: 0.30, hosts: 'automaton' },
   { ch: '4', cx: 0.28, cy: -0.05, w: 0.17, h: 0.30, hosts: 'wall' },
-  { ch: '3', cx: 0.60, cy: -0.29, w: 0.17, h: 0.30, hosts: ['umbrella', 'umbrella', 'umbrella', 'mirror', 'mirror', 'mirror'] }
+  // 上半在鏡面前、下半在撐開的傘面前：傘蓋在鏡子前方，反過來放會被傘擋掉半個字
+  { ch: '3', cx: 0.60, cy: -0.14, w: 0.17, h: 0.30, hosts: ['mirror', 'mirror', 'umbrella', 'umbrella', 'umbrella', 'umbrella'] }
 ];
 
 // 腳步感測區：號碼 → 位置
 // 位置要避開椅子與立鏡的碰撞範圍，彼此也要夠遠，
 // 而且判定改成「站上去停一下」，所以路過不會誤觸。
+const NICHE_Y = 1.1;
 const FOOT_PLATES = [
   { n: 1, x: -2.45, z: 2.05 },
   { n: 2, x: -1.25, z: 2.70 },
@@ -234,7 +239,7 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
   group.add(finale);
 
   const niche = new THREE.Group();
-  niche.position.set(0, 1.1, ROOM.halfD - 0.24);
+  niche.position.set(0, NICHE_Y, ROOM.halfD - 0.24);
   const nicheBox = new THREE.Mesh(
     new THREE.BoxGeometry(1.5, 1.0, 0.4),
     new THREE.MeshStandardMaterial({ color: 0x120f14, roughness: 0.95, emissive: 0x1a1204, emissiveIntensity: 0 })
@@ -305,10 +310,14 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
   );
   fkScreen.position.set(0, 0.04, 0.018);
   finaleKeypad.add(fkScreen);
+  const poemTexture = (lit) => labelTexture(
+    lit ? '✦ 先指路　☀ 啟舞台　☾ 最後落幕' : '＿ 先指路　＿ 啟舞台　＿ 最後落幕',
+    { w: 1024, h: 158, size: 62, color: lit ? '#bfe6ff' : '#e8dcc0' }
+  );
   const poem = new THREE.Mesh(
     new THREE.PlaneGeometry(1.3, 0.2),
     new THREE.MeshStandardMaterial({
-      map: labelTexture('星先指路　日啟舞台　月最後落幕', { w: 1024, h: 158, size: 62 }),
+      map: poemTexture(false),
       emissive: 0x2a2008, emissiveIntensity: 1.2
     })
   );
@@ -372,11 +381,12 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
   finale.add(bowMarks);
 
   // 投影畫面（結局播放時亮起）
+  const reel = buildReel();
   const screen = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.2, 2.4),
-    new THREE.MeshBasicMaterial({ color: 0xf5e9cf, transparent: true, opacity: 0 })
+    new THREE.PlaneGeometry(3.2, 1.83),
+    new THREE.MeshBasicMaterial({ map: reel.texture, color: 0xffffff, transparent: true, opacity: 0 })
   );
-  screen.position.set(0, 1.7, -ROOM.halfD + 0.08);
+  screen.position.set(0.12, 1.78, -ROOM.halfD + 0.2);   // 垂在肖像與鏡架前面
   finale.add(screen);
 
   // ── 狀態 ─────────────────────────────────────────────────
@@ -387,12 +397,27 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
   };
   let markerVisible = false;
   let nicheOpen = 0;
-  let curtainOpen = 0;
+  let nicheY = NICHE_Y;      // 終幕櫃從台板下升上來；開幕時再沉回去
   let screenGlow = 0;
-  let alignment = 0;
 
-  function chairTargetRot() { return state.chair === 'left' ? deg(90) : 0; }
-  function mirrorTargetRot() { return state.mirror === 'tilt' ? deg(-30) : 0; }
+  // 道具可以有的姿態（一下一格，循環）。方向一律從觀眾席看：朝左＝-X
+  const CYCLE = {
+    chair: ['front', 'right', 'back', 'left'],
+    umbrella: ['closed', 'open'],
+    mirror: ['flat', 'back', 'tilt']
+  };
+  const ANGLE = {
+    chair: { front: 0, right: 90, back: 180, left: 270 },
+    mirror: { flat: 0, back: 180, tilt: 330 }
+  };
+  // 累積角度：每一下都往同一個方向轉，不會突然倒轉一大圈
+  const turn = { chair: 0, mirror: 0 };
+  function turnTo(kind) {
+    if (!ANGLE[kind]) return;
+    let next = ANGLE[kind][state[kind]];
+    while (next < turn[kind]) next += 360;
+    turn[kind] = next;
+  }
 
   const api = {
     group, plates, strokes, markerGroup, state, VIEWPOINT, outlineTags,
@@ -403,18 +428,15 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
     },
 
     toggleProp(kind) {
-      if (kind === 'chair') state.chair = state.chair === 'left' ? 'front' : 'left';
-      if (kind === 'umbrella') {
-        state.umbrella = state.umbrella === 'open' ? 'closed' : 'open';
-        canopyOpen.visible = state.umbrella === 'open';
-        canopyClosed.visible = state.umbrella !== 'open';
-      }
-      if (kind === 'mirror') state.mirror = state.mirror === 'tilt' ? 'flat' : 'tilt';
+      const list = CYCLE[kind];
+      if (!list) return null;
+      api.setProp(kind, list[(list.indexOf(state[kind]) + 1) % list.length]);
       return state[kind];
     },
 
     setProp(kind, value) {
       state[kind] = value;
+      turnTo(kind);
       if (kind === 'umbrella') {
         canopyOpen.visible = value === 'open';
         canopyClosed.visible = value !== 'open';
@@ -436,8 +458,7 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
 
     /** 0..1：站得多準 + 看得多正 */
     setAlignment(v) {
-      alignment = v;
-      strokes.forEach((s, i) => {
+      strokes.forEach((s) => {
         s.material.opacity = 0.4 + v * 0.6;
         s.material.color.setHex(v > 0.98 ? 0xfff3cf : 0xffdf9a);
       });
@@ -495,8 +516,10 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
       p.mesh.material.emissiveIntensity = 0.25 + t * 1.3;
     },
 
-    openNiche() {
+    /** 櫃子從台板下升起；instant 給讀檔用 */
+    openNiche({ instant = false } = {}) {
       niche.visible = true;
+      niche.position.y = instant ? NICHE_Y : -0.6;
       nicheOpen = 1;
       nicheBox.material.emissiveIntensity = 0.7;
       fkScreen.material.emissiveIntensity = 1.4;
@@ -512,16 +535,25 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
       r.timer = setTimeout(() => { r.target = 0; }, holdMs);
     },
 
-    playFilm() { screenGlow = 1; },
+    playFilm(kind) { reel.start(kind); screenGlow = 1; },
+    filmScene(i) { reel.scene(i); },
     stopFilm() { screenGlow = 0; },
 
     openCurtain() {
-      curtainOpen = 1;
+      nicheY = -1.4;           // 櫃子先沉下去，別擋住觀眾席
+      room?.openCurtain?.();
+    },
+
+    /** 詩句的主詞用隱形墨水寫：紫光下才看得到誰先、誰後 */
+    setPoemLit(on) {
+      poem.material.map = poemTexture(on);
+      poem.material.needsUpdate = true;
     },
 
     update(dt, elapsed) {
-      chair.rotation.y = damp(chair.rotation.y, chairTargetRot(), 5, dt);
-      mirrorPivot.rotation.y = damp(mirrorPivot.rotation.y, mirrorTargetRot(), 5, dt);
+      chair.rotation.y = damp(chair.rotation.y, deg(turn.chair), 6, dt);
+      mirrorPivot.rotation.y = damp(mirrorPivot.rotation.y, deg(turn.mirror), 6, dt);
+      if (niche.visible) niche.position.y = damp(niche.position.y, nicheY, nicheY < 0 ? 1.6 : 2.6, dt);
       canopyOpen.scale.setScalar(damp(canopyOpen.scale.x, state.umbrella === 'open' ? 1 : 0.2, 6, dt));
 
       if (markerVisible) {
@@ -537,26 +569,8 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
         r.holder.children[0].scale.y = 1 + r.pull * 0.32;
       });
 
-      screen.material.opacity = damp(screen.material.opacity, screenGlow * 0.92, 2, dt);
-      if (screenGlow > 0) {
-        screen.material.color.setRGB(
-          0.94 + Math.sin(elapsed * 23) * 0.05,
-          0.9 + Math.sin(elapsed * 17) * 0.05,
-          0.82
-        );
-      }
-
-      if (curtainOpen > 0 && room?.curtain) {
-        const t = Math.min(1, (room.curtain.userData.open || 0) + dt * 0.28);
-        room.curtain.userData.open = t;
-        room.curtain.children.forEach((fold, i) => {
-          const side = fold.position.x < 0 ? -1 : 1;
-          if (fold.geometry.type === 'BoxGeometry') return; // 頂簷不動
-          fold.position.x = fold.userData.baseX ?? (fold.userData.baseX = fold.position.x);
-          fold.position.x += side * t * 3.2;
-          fold.scale.x = 1 - t * 0.35;
-        });
-      }
+      screen.material.opacity = damp(screen.material.opacity, screenGlow, 2.4, dt);
+      if (screenGlow > 0) reel.update(dt);
     }
   };
 
@@ -567,17 +581,22 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
     api.setProp('umbrella', 'open');
     api.setProp('mirror', 'tilt');
     api.showMarker(true);
-    api.showStrokes(true);
+    api.showStrokes(!store.isDone('G05'));
   }
   if (store.isDone('G04')) { api.lockDigits(); api.showPlates(true); }
-  if (store.isDone('G05')) api.openNiche();
+  else if (store.isDone('G02')) {
+    // 還原到一半的布景：上次轉到哪裡就留在哪裡
+    const saved = store.flag('propState');
+    if (saved) Object.keys(CYCLE).forEach((k) => { if (saved[k]) api.setProp(k, saved[k]); });
+  }
+  if (store.isDone('G05')) api.openNiche({ instant: true });
   if (store.isDone('F02')) api.showBowMarks(true);
 
   // 三件道具的互動
   interaction.add(chair, {
     id: 'prop-chair',
-    label: () => `椅子 · ${state.chair === 'left' ? '朝左' : '朝前'}`,
-    hint: '轉一下',
+    label: () => `椅子 · ${{ front: '面向觀眾', right: '朝右', back: '背對觀眾', left: '朝左' }[state.chair]}`,
+    hint: '轉一下（左右從觀眾席看）',
     distance: 2.2,
     enabled: () => store.isDone('G02') && !store.isDone('G03'),
     onClick: () => game.trigger('G03', { prop: 'chair' })
@@ -592,7 +611,7 @@ export function buildStage({ scene, interaction, store, game, controls, room }) 
   });
   interaction.add(mirror, {
     id: 'prop-mirror',
-    label: () => `立鏡 · ${state.mirror === 'tilt' ? '斜轉' : '正面'}`,
+    label: () => `立鏡 · ${{ flat: '正對觀眾', back: '鏡背對觀眾', tilt: '斜對觀眾' }[state.mirror]}`,
     hint: '轉動鏡面',
     distance: 2.4,
     enabled: () => store.isDone('G02') && !store.isDone('G03'),

@@ -84,7 +84,7 @@ export function createTouchUI({ controls, interaction, hud, journal, menu, store
 
   const uvBtn = actionBtn('UV', '燈', () => {
     if (!store.hasItem('uv-lamp')) { hud.toast('還沒有 UV 燈'); return; }
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyU' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyU' }));   // 和鍵盤走同一條路
   });
 
   const buttons = el('div.touch-actions', {}, [

@@ -3,40 +3,47 @@
 
 import { el } from '../core/util.js';
 import { panel } from '../ui/panel.js';
-import { ANSWERS } from '../config.js';
+import { ANSWERS, MIRROR_MARKS } from '../config.js';
 import { sameArray } from '../core/util.js';
 
-const COVER_LABEL = { left: '左眼', right: '右眼', both: '雙眼' };
+const COVER_LABEL = { left: '左眼閉著', right: '右眼閉著', both: '兩眼都閉著' };
+const YEARS = ['一九三七', '一九四一', '一九四四'];
 
 export function registerLight(ctx, reg) {
-  const { store, hud, audio, world, engine, camera, scene } = ctx;
+  const { store, hud, audio, world, controls } = ctx;
   const gallery = world.gallery;
 
-  // ── UV 燈：U 鍵開關，會改變海報貼圖並在前方打出紫光 ─────────
-  let uvLight = null;
+  // ── UV 燈：U 鍵開關。一束真的紫光，照到哪裡才看得到哪裡 ───────
+  function applyUV(on) {
+    world.uv.setOn(on);
+    world.stage.setPoemLit(on || !store.challenge);
+    document.body.classList.toggle('uv-on', on);
+  }
   function setUV(on) {
     store.setFlag('uvOn', on);
-    gallery.setUV(on);
-    if (!uvLight) {
-      uvLight = new ctx.THREE.PointLight(0x8a4dff, 0, 7, 2);
-      scene.add(uvLight);
-    }
-    uvLight.intensity = on ? 18 : 0;
-    document.body.classList.toggle('uv-on', on);
+    applyUV(on);
     audio.softClick();
     hud.toast(on ? 'UV 燈：開' : 'UV 燈：關');
   }
+  ctx.toggleUV = () => setUV(!store.flag('uvOn', false));
+  applyUV(!!store.flag('uvOn', false));
+
+  // 牆上的隱形字跡：不擋主線，五個字連起來是林默的去處
+  world.uv.onMark = (ink) => {
+    const got = store.flag('uvMarks', []) || [];
+    if (got.includes(ink.id)) return;
+    const next = [...got, ink.id];
+    store.setFlag('uvMarks', next);
+    store.addClue('uv-marks');
+    audio.whisper();
+    hud.say(`牆上浮出一個「${ink.char}」字，底下一行小字：「${ink.line}」`, 5200);
+    hud.toast(next.length >= 5 ? '五處字跡都找到了' : `隱形的字跡 ${next.length} / 5`);
+  };
 
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'KeyU' || e.repeat) return;
     if (!store.hasItem('uv-lamp')) { hud.toast('還沒有 UV 燈'); return; }
-    setUV(!store.flag('uvOn', false));
-  });
-
-  engine.onUpdate(() => {
-    if (uvLight && uvLight.intensity > 0) {
-      uvLight.position.copy(camera.position);
-    }
+    ctx.toggleUV();
   });
 
   // ── L01 UV 海報 ───────────────────────────────────────────
@@ -51,10 +58,11 @@ export function registerLight(ctx, reg) {
       return;
     }
     const seen = new Set(store.flag('postersSeen', []));
+    const fresh = !seen.has(poster);
     if (typeof poster === 'number') seen.add(poster);
     store.setFlag('postersSeen', [...seen]);
-    audio.tone({ freq: 880, dur: 0.16, gain: 0.08, type: 'sine' });
-    hud.say(`第 ${poster + 1} 張海報浮出一個眼睛姿勢：${COVER_LABEL[ANSWERS.portraitOrder[poster]]}。`, 3400);
+    if (fresh) audio.whisper();
+    hud.say(`${YEARS[poster]}年的海報底下浮出一雙眼睛${store.challenge ? '。' : `：${COVER_LABEL[ANSWERS.portraitOrder[poster]]}。`}`, 3400);
 
     if (seen.size >= 3 && !store.isDone('L01')) {
       store.addClue('portrait-order');
@@ -62,38 +70,42 @@ export function registerLight(ctx, reg) {
       gallery.showPortraitSpots(true);
       audio.success();
       hud.flash('ok');
-      hud.setObjective(store.pick('海報上的眼睛，好像在對應什麼', '依海報順序遮住三幅肖像的眼睛（北牆）'));
-      hud.say('三張海報連起來：遮左眼、遮右眼、遮雙眼。', 4200);
+      hud.setObjective(store.pick('三個年份，三雙不一樣的眼睛', '照年份，把三幅肖像的眼睛遮成海報的樣子（北牆右側）'));
+      setTimeout(() => hud.say(store.pick(
+        '三張都看過了。房間裡還有別的東西，也掛著這三個年份。',
+        '一九三七閉左眼、一九四一閉右眼、一九四四兩眼都閉。北牆的肖像也掛著這三個年份。'
+      ), 5200), 2600);
     }
   });
 
   // ── L02 肖像閉眼 ──────────────────────────────────────────
   reg('L02', ({ portrait, cover } = {}) => {
-    const step = store.flag('portraitStep', 0);
-    const expectedCover = ANSWERS.portraitOrder[step];
-    if (portrait !== step || cover !== expectedCover) {
-      store.setFlag('portraitStep', 0);
-      gallery.resetPortraits();
-      gallery.errorFlash?.();
+    if (store.isDone('L02')) return;
+    // 三幅可以任意先後、隨時反悔；三幅都遮了才一起見真章
+    const covers = (store.flag('covers') || [null, null, null]).slice();
+    covers[portrait] = covers[portrait] === cover ? null : cover;
+    store.setFlag('covers', covers);
+    gallery.setPortraitCover(portrait, covers[portrait] || 'none');
+    audio.tone({ freq: 520 + portrait * 90, dur: 0.3, gain: 0.1, type: 'triangle' });
+    if (covers.some((c) => !c)) return;
+
+    if (!sameArray(covers, ANSWERS.portraitOrder)) {
+      store.setFlag('covers', [null, null, null]);
+      gallery.errorFlash();
       audio.error();
       hud.flash('fail');
-      hud.toast('順序不對，三幅肖像都恢復了');
+      hud.say('三幅肖像同時睜開了眼睛。', 3000);
+      setTimeout(() => { if (!store.isDone('L02')) gallery.resetPortraits(); }, 380);
       return;
     }
-    gallery.setPortraitCover(portrait, cover);
-    audio.tone({ freq: 620 + step * 120, dur: 0.3, gain: 0.12, type: 'triangle' });
-    const next = step + 1;
-    store.setFlag('portraitStep', next);
-
-    if (next >= 3) {
+    {
       gallery.litMirrorBack(true);
       audio.success();
       hud.flash('ok');
       store.complete('L02');
-      hud.setObjective(store.pick('北牆有什麼亮了起來', '看看單向鏡後面亮著什麼（北牆右側）'));
+      hud.setObjective(store.pick('鏡子後面有東西亮著', '看看單向鏡後面亮著什麼（北牆右側）'));
       hud.say('鏡子後面亮起來了。', 3400);
-    } else {
-      hud.toast(`第 ${next} 幅完成`);
+      controls.glideTo([5.25, 1.62, -3.9], { hold: 1.1 });
     }
   });
 
@@ -110,7 +122,7 @@ export function registerLight(ctx, reg) {
 
     panel.open({
       id: 'L03',
-      kicker: '光影畫廊 · L03',
+      kicker: '光影畫廊',
       title: '鏡後星圖',
       subtitle: '星圖分成兩半。把兩片透明片拖到對應的圓環上。',
       wide: true,
@@ -129,6 +141,10 @@ export function registerLight(ctx, reg) {
             dataset: { group: i < 3 ? 'a' : 'b' }
           }));
         });
+        // 挑戰模式多三個不相干的圓環：得看整片星形，不能一顆一顆猜
+        if (store.challenge) {
+          [[58, 178], [306, 128], [152, 34]].forEach(([x, y]) => base.appendChild(el('span.chart-ring', { style: { left: `${x}px`, top: `${y}px` } })));
+        }
         stage.appendChild(base);
 
         const sheets = [
@@ -183,7 +199,7 @@ export function registerLight(ctx, reg) {
           stage.appendChild(node);
         }
 
-        body.append(stage, panel.note('拖曳兩片透明片；對上後只會剩下三顆星與它們的刻度。'));
+        body.append(stage, panel.note(store.pick('兩片透明片都能拖曳。', '拖曳兩片透明片；對上後只會剩下三顆星與它們的刻度。')));
       }
     });
 
@@ -207,7 +223,7 @@ export function registerLight(ctx, reg) {
 
     const opened = panel.open({
       id: 'L04',
-      kicker: '光影畫廊 · L04',
+      kicker: '光影畫廊',
       title: '刻度上的紅藍雜訊',
       subtitle: store.pick('三顆星旁的刻度，被一團紅藍雜訊蓋住了。', '三顆星旁的刻度互相干擾，需要濾掉一種顏色。'),
       // 挑戰模式：沒有現成的按鈕，要自己從身上拿出對的東西
@@ -218,14 +234,12 @@ export function registerLight(ctx, reg) {
       },
       render(body, api) {
         const rows = el('div.filter-rows');
-        const noise = [
-          { real: '30', fake: '80' },
-          { real: '60', fake: '05' },
-          { real: '45', fake: '19' }
-        ];
-        noise.forEach((n, i) => {
+        // 三顆星各帶一個記號；和牆上鏡架旁的記號是同一套，順序刻意打散
+        const fakes = ['80', '05', '19'];
+        const noise = [2, 0, 1].map((k) => ({ mark: MIRROR_MARKS[k], real: String(ANSWERS.mirrorAngles[k]), fake: fakes[k] }));
+        noise.forEach((n) => {
           rows.appendChild(el('div.filter-row', {}, [
-            el('span.filter-label', { text: `鏡架 ${i + 1}` }),
+            el('span.filter-label.filter-mark', { text: n.mark }),
             el('span.filter-stack', {}, [
               el('span.filter-fake', { text: n.fake }),
               el('span.filter-real', { text: n.real })
@@ -249,6 +263,12 @@ export function registerLight(ctx, reg) {
 
         body.append(rows, el('div.panel-actions', {}, [toggle]),
           panel.note('紅色雜訊會被濾片吃掉，剩下的才是刻度。'));
+      },
+      onClose() {
+        if (!store.isDone('L04') || store.flag('opticsSeen', false)) return;
+        store.setFlag('opticsSeen', true);
+        hud.say('北牆另一頭的光學台亮了。三面鏡架，三個記號。', 4200);
+        controls.glideTo([-3.9, 1.5, -3.9], { hold: 1.1 });
       }
     });
 
@@ -260,12 +280,11 @@ export function registerLight(ctx, reg) {
     }
 
     function done(api) {
-      api.ok('刻度清楚了：30、60、45。');
+      api.ok(store.pick('紅色退掉了，剩下三個記號、三個刻度。', `刻度清楚了：${MIRROR_MARKS.map((m, i) => `${m} ${ANSWERS.mirrorAngles[i]}`).join('、')}。`));
       store.addClue('mirror-angles');
       store.complete('L04');
       gallery.setEmitter(true);
-      hud.setObjective(store.pick('光學台的發射器亮了', '把三面鏡架轉成 30° / 60° / 45°（北牆左側光學台）'));
-      hud.say('光學台的發射器亮了。三面鏡架各有刻度。', 4200);
+      hud.setObjective(store.pick('光學台的發射器亮了', '把三面鏡架轉成 ● 30° / ■ 60° / ▲ 45°（北牆左側光學台）'));
     }
   });
 
@@ -279,8 +298,9 @@ export function registerLight(ctx, reg) {
 
     const angle = gallery.rotateMirror(mirror, 15);
     store.setFlag('mirrorAngles', gallery.angles.slice());
-    audio.tone({ freq: 420 + angle, dur: 0.12, gain: 0.06, type: 'square', filter: { freq: 1600 } });
-    hud.toast(`鏡架 ${mirror + 1}：${angle}°`);
+    audio.ratchet();
+    audio.tone({ freq: 420 + angle, dur: 0.1, gain: 0.035, type: 'square', filter: { freq: 1600 } });
+    hud.toast(`鏡架 ${MIRROR_MARKS[mirror]}：${angle}°`, 1200);
 
     const reach = gallery.beamReach();
     if (reach > 1) audio.tone({ freq: 900 + reach * 120, dur: 0.2, gain: 0.07, type: 'sine' });
@@ -293,6 +313,7 @@ export function registerLight(ctx, reg) {
       store.complete('L05');
       hud.setObjective('取走太陽徽記');
       hud.say('光束打中感光靶，畫框彈開了。', 4000);
+      controls.glideTo([-1.95, 1.05, -3.9], { hold: 0.9 });
     }
   });
 
@@ -309,7 +330,7 @@ export function registerLight(ctx, reg) {
   });
 }
 
-function nextObjective(store) {
+export function nextObjective(store) {
   const held = store.sigilCount();
   if (held >= 3) return '把三枚徽記放進中央自動機';
   const missing = [];

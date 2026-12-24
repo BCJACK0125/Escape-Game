@@ -7,6 +7,7 @@ import { ANSWERS } from '../config.js';
 import { SCRIPT } from '../state/nodes.js';
 import { audio as A } from '../core/audio.js';
 import { el, wait, formatClock } from '../core/util.js';
+import { INKS } from '../world/uv.js';
 
 export function registerFinale(ctx, reg) {
   const { store, hud, world, controls, menu } = ctx;
@@ -19,10 +20,18 @@ export function registerFinale(ctx, reg) {
 
     panel.open({
       id: 'F01',
-      kicker: '終幕牆 · F01',
-      title: '徽記總謎題',
-      subtitle: '「星先指路，日啟舞台，月最後落幕。」',
+      kicker: '終幕櫃',
+      title: '三位數的鎖',
+      subtitle: store.pick('櫃門上刻著一句詩，三個主詞的位置是空的。', '「星先指路，日啟舞台，月最後落幕。」'),
+      onItem(id) {
+        if (id !== 'uv-lamp') return false;
+        ctx.toggleUV?.();
+        paintPoem();
+        return true;
+      },
       render(body, api) {
+        poem = el('p.poem');
+        paintPoem();
         const marks = el('div.sigil-recap');
         [['☀ 太陽', 4], ['☾ 月亮', 7], ['✦ 星星', 2]].forEach(([name, digit]) => {
           marks.appendChild(el('div.sigil-recap-item', {}, [
@@ -43,14 +52,25 @@ export function registerFinale(ctx, reg) {
               setTimeout(() => panel.close(), 1600);
             } else {
               actions.clear();
-              api.fail('沒有反應。三枚徽記的數字都還在。');
+              api.fail(store.pick('沒有反應。', '沒有反應。三枚徽記的數字都還在，順序再看一次詩句。'));
             }
           }
         });
-        body.append(marks, pad.root);
-      }
+        body.append(poem, marks, pad.root);
+      },
+      onClose() { poem = null; }
     });
   });
+
+  // 詩句的三個記號只在紫光下看得到（引導模式直接寫出來）
+  let poem = null;
+  function paintPoem() {
+    if (!poem) return;
+    const lit = !store.challenge || !!store.flag('uvOn', false);
+    const blank = (mark) => el('span.poem-mark', { class: `poem-mark${lit ? ' is-lit' : ''}`, text: lit ? mark : '＿' });
+    poem.replaceChildren(blank('✦'), '先指路，', blank('☀'), '啟舞台，', blank('☾'), '最後落幕。');
+  }
+  store.on('flag', ({ key }) => { if (key === 'uvOn') paintPoem(); });
 
   // ── F02 揭幕或落幕 ────────────────────────────────────────
   reg('F02', async ({ reel } = {}) => {
@@ -61,18 +81,24 @@ export function registerFinale(ctx, reg) {
     hud.setCinematic(true);
     controls.frozen = true;
 
-    stage.playFilm();
+    if (store.flag('uvOn', false)) ctx.toggleUV?.();
+    stage.playFilm(reel);
+    world.room.setHush(true);          // 放映時全場收暗
+    // 站到人偶旁邊，銀幕前面沒有東西擋著
+    controls.glideTo([0, 1.68, -3.9], { dur: 1.7, hold: 0, move: [-1.5, -1.5] });
     A.startDrone({ id: 'projector', freq: 2200, gain: 0.02, type: 'bandpass', noise: true });
     const script = SCRIPT.finale[reel === 'reveal' ? 'reveal' : 'protect'];
     hud.say(`影片「${reel === 'reveal' ? '公開' : '保護'}」裝上了投影機。北牆亮了起來。`, 3600);
     await wait(3400);
-    for (const line of script.film) {
+    for (const [i, line] of script.film.entries()) {
+      stage.filmScene(i);
       hud.say(line, 4400);
       await wait(4200);
     }
     hud.clearSubtitle();
     A.stopDrone('projector');
     stage.stopFilm();
+    world.room.setHush(false);
     controls.frozen = false;
     hud.setCinematic(false);
     stage.showBowMarks(true);
@@ -101,14 +127,21 @@ export function registerFinale(ctx, reg) {
     store.complete('F03');
     hud.setCinematic(true);
     controls.frozen = true;
+    // 幕拉開，台下是空的觀眾席——第一排正中間，放著一頂帽子
+    await controls.glideTo([0, 1.3, 3.98], { dur: 1.2, hold: 0, move: [0, 1.9] });
     A.curtain();
     stage.openCurtain();
     world.room.setSpotlight(true);
     hud.flash('ok');
-    await wait(1200);
+    await wait(3400);
+    const found = (store.flag('uvMarks', []) || []).length;
+    if (found >= INKS.length) hud.say('「我在觀眾席。」第一排正中間，那頂帽子還是溫的。', 4600);
+    else hud.say('台下一個人也沒有。第一排正中間的座位上，放著一頂帽子。', 4200);
+    await wait(3600);
+    hud.clearSubtitle();
     A.applause(3.6);
     await hud.banner('謝幕', '第十三幕，完成');
-    await wait(600);
+    await wait(500);
 
     const ending = store.flag('ending', 'reveal');
     const script = SCRIPT.finale[ending] || SCRIPT.finale.reveal;
@@ -117,7 +150,7 @@ export function registerFinale(ctx, reg) {
     await ctx.cinema.ending({
       title: script.title,
       sub: script.sub,
-      lines: script.lines,
+      lines: found >= INKS.length ? [...script.lines, SCRIPT.finale.seat] : script.lines,
       stats: { time: formatClock(store.state.elapsed), hints: store.hintsUsed() }
     });
     controls.frozen = false;

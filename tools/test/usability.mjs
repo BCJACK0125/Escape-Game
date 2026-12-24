@@ -22,7 +22,7 @@ const ok = await withPage(8831, async (page, errors) => {
     ctx.world.sound.revealMoonSigil();
     ctx.world.gallery.openFrame();
     ctx.world.automaton.openSide();
-    ctx.world.stage.openNiche();
+    ctx.world.stage.openNiche({ instant: true });   // 量定位後的高度，不量升起途中
     ctx.world.stage.showPlates(true);
     await wait(150);
 

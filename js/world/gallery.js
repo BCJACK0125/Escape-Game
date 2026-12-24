@@ -3,8 +3,8 @@
 
 import THREE from '../core/three.js';
 import { ROOM } from '../config.js';
-import { M, posterTexture, portraitTexture, sigilTexture, labelTexture } from './materials.js';
-import { ANSWERS } from '../config.js';
+import { M, posterTexture, posterUVTexture, portraitTexture, sigilTexture, labelTexture } from './materials.js';
+import { ANSWERS, MIRROR_MARKS } from '../config.js';
 import { damp, deg } from '../core/util.js';
 
 const NORTH = -ROOM.halfD + 0.05;
@@ -17,7 +17,7 @@ const OPTICS = {
   target: [-1.95, 1.05]
 };
 
-export function buildGallery({ scene, interaction, store, game }) {
+export function buildGallery({ scene, interaction, store, game, uv }) {
   const group = new THREE.Group();
   group.name = 'gallery';
   scene.add(group);
@@ -30,18 +30,31 @@ export function buildGallery({ scene, interaction, store, game }) {
     group.add(frame);
     const sheet = new THREE.Mesh(
       new THREE.PlaneGeometry(0.7, 1.04),
-      M.paper(posterTexture(i, false))
+      M.paper(posterTexture(i))
     );
     sheet.position.set(WEST + 0.03, 1.75, z);
     sheet.rotation.y = Math.PI / 2;
     group.add(sheet);
     posters.push(sheet);
 
+    // 只有紫光照得出來的一層：一雙眼睛
+    const eyes = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.7, 1.04),
+      new THREE.MeshBasicMaterial({ map: posterUVTexture(i), transparent: true, opacity: 0 })
+    );
+    eyes.position.set(WEST + 0.038, 1.75, z);
+    eyes.rotation.y = Math.PI / 2;
+    group.add(eyes);
+    uv.register(eyes, {
+      pos: [WEST + 0.038, 1.75, z], normal: [1, 0, 0],
+      onSeen: () => { if (!store.isDone('L01')) game.trigger('L01', { poster: i, auto: true }); }
+    });
+
     interaction.add(sheet, {
       id: `poster-${i}`,
       label: `海報 · ${['一九三七', '一九四一', '一九四四'][i]}`,
-      hint: () => (store.flag('uvOn') ? '看見了被遮掉的圖層'
-        : (store.hasItem('uv-lamp') && !store.challenge ? '試試 UV 燈（U）' : '白光下看不出異常')),
+      hint: () => (store.flag('uvOn') ? '紙面底下有東西'
+        : (store.hasItem('uv-lamp') && !store.challenge ? '試試 UV 燈（U）' : '看一看')),
       distance: 2.4,
       onClick: () => game.trigger('L01', { poster: i })
     });
@@ -81,8 +94,8 @@ export function buildGallery({ scene, interaction, store, game }) {
       holder.add(hit);
       interaction.add(hit, {
         id: `portrait-${i}-${def.key}`,
-        label: `肖像 ${i + 1} · ${{ left: '遮左眼', right: '遮右眼', both: '遮雙眼' }[def.key]}`,
-        hint: '伸手遮住',
+        label: () => `一九${['三七', '四一', '四四'][i]}年的他 · ${{ left: '左眼', right: '右眼', both: '雙眼' }[def.key]}`,
+        hint: () => (portraits[i].cover === def.key ? '把手放下' : '伸手遮住（畫面的左右）'),
         distance: 2.0,
         enabled: () => store.isDone('L01') && !store.isDone('L02'),
         onClick: () => game.trigger('L02', { portrait: i, cover: def.key })
@@ -169,7 +182,7 @@ export function buildGallery({ scene, interaction, store, game }) {
 
     interaction.add(holder, {
       id: `mirror-${i}`,
-      label: () => `鏡架 ${i + 1} · ${angles[i]}°`,
+      label: () => `鏡架 ${MIRROR_MARKS[i]} · ${angles[i]}°`,
       hint: '點一下轉 15°',
       distance: 2.2,
       enabled: () => store.isDone('L04') && !store.isDone('L05'),
@@ -177,6 +190,19 @@ export function buildGallery({ scene, interaction, store, game }) {
     });
 
     return { holder, glass, needle, dial };
+  });
+
+  // 每面鏡架旁的記號：和鏡後星圖上的星是同一套
+  OPTICS.mirrors.forEach(([x, y], i) => {
+    const mark = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.13, 0.13),
+      new THREE.MeshStandardMaterial({
+        map: labelTexture(MIRROR_MARKS[i], { w: 128, h: 128, size: 88 }),
+        roughness: 0.8, emissive: 0x2a2008, emissiveIntensity: 1
+      })
+    );
+    mark.position.set(x + 0.23, y - 0.15, NORTH + 0.02);
+    optics.add(mark);
   });
 
   // 光束：牆面平面上的四段
@@ -249,21 +275,22 @@ export function buildGallery({ scene, interaction, store, game }) {
 
   // ── 狀態 ─────────────────────────────────────────────────
   const angles = [0, 0, 0];        // 三面鏡目前角度
-  let uvOn = false;
   let beamProgress = 0;
   let doorOpen = 0;
 
   const api = {
     group, posters, portraits, mirrors, angles,
 
-    setUV(on) {
-      uvOn = on;
-      posters.forEach((sheet, i) => {
-        sheet.material.map = posterTexture(i, on);
-        sheet.material.emissive.setHex(on ? 0x1b2a4a : 0x141010);
-        sheet.material.emissiveIntensity = on ? 1.8 : 1;
-        sheet.material.needsUpdate = true;
+    /** 三雙眼睛同時睜開：遮錯了 */
+    errorFlash() {
+      portraits.forEach((p) => {
+        p.face.material.emissive.setHex(0x8a2418);
+        p.face.material.emissiveIntensity = 1.6;
       });
+      setTimeout(() => portraits.forEach((p) => {
+        p.face.material.emissive.setHex(0x141010);
+        p.face.material.emissiveIntensity = 1;
+      }), 460);
     },
 
     setPortraitCover(i, cover) {
@@ -335,15 +362,12 @@ export function buildGallery({ scene, interaction, store, game }) {
         sunSigil.rotation.z += dt * 0.6;
         sunSigil.position.y = Math.sin(elapsed * 1.6) * 0.012;
       }
-
-      if (uvOn) {
-        posters.forEach((s, i) => { s.material.emissiveIntensity = 1.6 + Math.sin(elapsed * 3 + i) * 0.2; });
-      }
     }
   };
 
   // 還原存檔外觀
   if (store.isDone('L01')) api.showPortraitSpots(true);
+  if (!store.isDone('L02')) (store.flag('covers') || []).forEach((c, i) => { if (c) api.setPortraitCover(i, c); });
   if (store.isDone('L02')) { api.litMirrorBack(true); ANSWERS.portraitOrder.forEach((c, i) => api.setPortraitCover(i, c)); }
   if (store.isDone('L04')) { const saved = store.flag('mirrorAngles'); if (Array.isArray(saved)) saved.forEach((a, i) => { angles[i] = a; }); }
   if (store.isDone('L05')) api.openFrame();

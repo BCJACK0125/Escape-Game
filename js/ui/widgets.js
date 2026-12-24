@@ -5,13 +5,14 @@ import { el } from '../core/util.js';
 import { audio } from '../core/audio.js';
 
 /** 數字鍵盤：回傳 { root, clear, setStatus } */
-export function keypad({ length = 4, onSubmit, hint = '' }) {
+export function keypad({ length = 4, onSubmit, hint = '', separator = 0 }) {
   let value = '';
   const display = el('div.keypad-display');
   const cells = [];
   for (let i = 0; i < length; i++) {
     const cell = el('span.keypad-cell', { text: '—' });
     cells.push(cell);
+    if (separator && i === separator) display.appendChild(el('span.keypad-sep', { text: ':' }));
     display.appendChild(cell);
   }
   function render() {
@@ -62,7 +63,7 @@ export function keypad({ length = 4, onSubmit, hint = '' }) {
 
 /**
  * 可排序清單：用 ▲▼ 調整順序，避免拖曳在觸控裝置上的不確定性。
- * items: [{ id, title, meta, action:{label, onClick} }]
+ * items: [{ id, title, meta, media:() => Node, action:{label, onClick} }]
  */
 export function orderList({ items, onSubmit, submitLabel = '確認順序', slotLabels = null }) {
   let order = items.slice();
@@ -81,7 +82,8 @@ export function orderList({ items, onSubmit, submitLabel = '確認順序', slotL
       el('span.order-slot', { text: slotLabels ? slotLabels[i] : String(i + 1) }),
       el('div.order-main', {}, [
         el('p.order-title', { text: item.title }),
-        item.meta && el('p.order-meta', { text: item.meta })
+        item.meta && el('p.order-meta', { text: item.meta }),
+        item.media?.()
       ].filter(Boolean)),
       item.action && el('button.btn.btn--ghost', {
         type: 'button', text: item.action.label,

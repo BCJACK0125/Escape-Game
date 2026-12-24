@@ -6,6 +6,8 @@ import THREE from './three.js';
 import { INTERACT } from '../config.js';
 import { clamp } from './util.js';
 
+const GLOW = new THREE.Color(0xffd98a);
+
 export function createInteraction({ engine, camera, controls, hud, audio }) {
   const raycaster = new THREE.Raycaster();
   raycaster.far = 12;
@@ -38,13 +40,20 @@ export function createInteraction({ engine, camera, controls, hud, audio }) {
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       mats.forEach((m, i) => {
         const base = mesh.userData.__base[i];
-        if (!base || !m.emissive) return;
+        if (!base || !m.emissive || !base.emissive) return;
+        // 物件自己的發光可能在這段時間被機關改過（節點亮起、鏡子透光…）。
+        // 只要現值不是我們上次寫進去的，那才是新的原色；否則移開準心時會把它熄掉。
+        if (base.hex === undefined || m.emissive.getHex() !== base.hex) base.emissive.copy(m.emissive);
+        if (base.last === undefined || m.emissiveIntensity !== base.last) base.intensity = m.emissiveIntensity;
         if (amount <= 0) {
-          if (base.emissive) m.emissive.copy(base.emissive);
+          m.emissive.copy(base.emissive);
           m.emissiveIntensity = base.intensity;
+          base.hex = base.last = undefined;
         } else {
-          if (base.emissive) m.emissive.copy(base.emissive).lerp(new THREE.Color(0xffd98a), 0.55 * amount);
+          m.emissive.copy(base.emissive).lerp(GLOW, 0.55 * amount);
           m.emissiveIntensity = base.intensity + INTERACT.hoverBoost * amount;
+          base.hex = m.emissive.getHex();
+          base.last = m.emissiveIntensity;
         }
       });
     });

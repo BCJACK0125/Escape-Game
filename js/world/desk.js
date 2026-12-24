@@ -2,7 +2,7 @@
 // 位置在玩家出生點左前方，一轉頭就看得到，避免開場找不到起點。
 
 import THREE from '../core/three.js';
-import { M, labelTexture } from './materials.js';
+import { M, labelTexture, artTexture } from './materials.js';
 import { damp, deg } from '../core/util.js';
 
 const POS = { x: -3.4, z: 3.05 };
@@ -35,10 +35,10 @@ export function buildDesk({ scene, interaction, store, game, controls }) {
   // ── 邀請函（P01）──────────────────────────────────────────
   const letter = new THREE.Mesh(
     new THREE.PlaneGeometry(0.34, 0.46),
-    M.paper(labelTexture('邀 請 函', { w: 340, h: 460, size: 62, bg: '#e9dfc4', color: '#2b1f14' }))
+    M.paper(labelTexture('邀 請 函', { w: 340, h: 460, size: 62, bg: '#e9dfc4', color: '#1a1009' }), { color: 0xb4ad9c })
   );
   letter.rotation.x = -Math.PI / 2;
-  letter.rotation.z = deg(-6);
+  letter.rotation.z = Math.PI + deg(-6);   // 玩家站在桌子北側，字要朝著他
   letter.position.set(-0.42, 0.842, -0.02);
   group.add(letter);
 
@@ -48,6 +48,20 @@ export function buildDesk({ scene, interaction, store, game, controls }) {
     hint: () => (store.isDone('P01') ? '再讀一次' : '拿起來讀'),
     distance: 2.0,
     onClick: () => game.trigger('P01')
+  });
+
+  // ── 節目單：影子時鐘要的時刻，得從這裡算出來 ────────────────
+  const playbill = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.37), M.paper(artTexture('programme')));
+  playbill.rotation.x = -Math.PI / 2;
+  playbill.rotation.z = Math.PI + deg(5);
+  playbill.position.set(0.04, 0.841, -0.05);
+  group.add(playbill);
+  interaction.add(playbill, {
+    id: 'playbill',
+    label: '告別公演節目單',
+    hint: '拿起來看',
+    distance: 2.0,
+    onClick: () => game.trigger('playbill')
   });
 
   // ── 抽屜與鍵盤（P03）──────────────────────────────────────
@@ -83,8 +97,9 @@ export function buildDesk({ scene, interaction, store, game, controls }) {
   baton.position.set(0.1, 0.0, 0.34);
   const halfPhoto = new THREE.Mesh(
     new THREE.PlaneGeometry(0.11, 0.08),
-    M.paper(labelTexture('照片', { w: 220, h: 160, size: 46, bg: '#ddd2b6', color: '#2b1f14' }))
+    M.paper(artTexture('half-photo'))
   );
+  halfPhoto.rotation.z = Math.PI;
   halfPhoto.rotation.x = -Math.PI / 2;
   halfPhoto.position.set(0.14, -0.05, 0.14);
   contents.add(uvLamp, uvGlass, filter, baton, halfPhoto);
@@ -95,6 +110,7 @@ export function buildDesk({ scene, interaction, store, game, controls }) {
   // 鍵盤面板
   const keypad = new THREE.Group();
   keypad.position.set(0.5, 0.62, -0.335);
+  keypad.rotation.y = Math.PI;               // 按鍵朝向站在桌子北側的玩家
   const pad = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.02), M.darkMetal({ color: 0x22222a }));
   keypad.add(pad);
   for (let r = 0; r < 3; r++) {
@@ -109,7 +125,7 @@ export function buildDesk({ scene, interaction, store, game, controls }) {
   }
   const readout = new THREE.Mesh(
     new THREE.PlaneGeometry(0.19, 0.03),
-    new THREE.MeshStandardMaterial({ color: 0x08120c, emissive: 0x35d68a, emissiveIntensity: 0.7 })
+    new THREE.MeshStandardMaterial({ color: 0x08120c, emissive: 0x35d68a, emissiveIntensity: 0 })
   );
   readout.position.set(0, 0.086, 0.012);
   keypad.add(readout);
@@ -118,7 +134,7 @@ export function buildDesk({ scene, interaction, store, game, controls }) {
   interaction.add(keypad, {
     id: 'drawer-keypad',
     label: '工具抽屜鍵盤',
-    hint: () => (store.isDone('P03') ? '抽屜已經開了' : '輸入四位數'),
+    hint: () => (store.isDone('P03') ? '抽屜已經開了' : store.isDone('P02') ? '螢幕亮了，等四個數字' : '螢幕是暗的'),
     distance: 2.2,
     onClick: () => game.trigger('P03')
   });
@@ -159,8 +175,12 @@ export function buildDesk({ scene, interaction, store, game, controls }) {
   const api = {
     group, letter, keypad, light,
 
+    /** 影子時鐘對上之後，鍵盤才通電 */
+    setKeypadPower(on) { readout.material.emissiveIntensity = on ? 1.6 : 0; },
+
     openDrawer() {
       drawerOut = 1;
+      readout.material.emissiveIntensity = 1;
       contents.visible = true;
       drawerBox.material.emissiveIntensity = 1.1;
       readout.material.emissive.setHex(0x9fe8c0);
@@ -173,11 +193,13 @@ export function buildDesk({ scene, interaction, store, game, controls }) {
 
     update(dt, elapsed) {
       drawer.position.z = damp(drawer.position.z, -0.3 - drawerOut * 0.34, 4, dt);
+      keypad.position.z = drawer.position.z - 0.035;
       filament.material.emissiveIntensity = 2.4 + Math.sin(elapsed * 2.3) * 0.18;
       light.intensity = 16.4 + Math.sin(elapsed * 2.3) * 0.9;
     }
   };
 
+  if (store.isDone('P02')) api.setKeypadPower(true);
   if (store.isDone('P03')) api.openDrawer();
   return api;
 }

@@ -3,7 +3,7 @@
 
 import { el, formatClock, isTouchDevice } from '../core/util.js';
 import { TIME_MODES } from '../config.js';
-import { SCRIPT } from '../state/nodes.js';
+import { SCRIPT, actOf } from '../state/nodes.js';
 import { audio } from '../core/audio.js';
 
 export function createMenu({ store, hud, hooks }) {
@@ -110,7 +110,7 @@ export function createMenu({ store, hud, hooks }) {
         }),
         summary && el('button.btn.btn--ghost', {
           type: 'button',
-          text: `繼續上一場（${summary.progress}/${summary.total} 節點 · ${formatClock(summary.elapsed)}）`,
+          text: `繼續上一場（${summary.act} · ${formatClock(summary.elapsed)}）`,
           onclick: () => { audio.init(); hide(); hooks.continueGame(); }
         })
       ].filter(Boolean)),
@@ -133,7 +133,7 @@ export function createMenu({ store, hud, hooks }) {
   function showPause() {
     show(el('div.menu-card', {}, [
       el('h2.menu-title', { text: '暫停' }),
-      el('p.menu-sub', { text: `剩餘 ${store.state.limit > 0 ? formatClock(store.remaining()) : '無時限'}　節點 ${store.progress().done}/${store.progress().total}` }),
+      el('p.menu-sub', { text: `剩餘 ${store.state.limit > 0 ? formatClock(store.remaining()) : '無時限'}　${actOf((id) => store.isDone(id)).name}` }),
       settingsBlock(),
       el('div.menu-actions', {}, [
         el('button.btn.btn--lead', { type: 'button', text: '回到房間', onclick: () => { hide(); hooks.resume(); } }),
@@ -196,18 +196,22 @@ export function createMenu({ store, hud, hooks }) {
   function statsBlock() {
     return el('div.ending-stats', {}, [
       el('div.stat', {}, [el('span.stat-value', { text: formatClock(store.state.elapsed) }), el('span.stat-label', { text: '使用時間' })]),
-      el('div.stat', {}, [el('span.stat-value', { text: `${store.progress().done}/${store.progress().total}` }), el('span.stat-label', { text: '互動節點' })]),
+      el('div.stat', {}, [el('span.stat-value', { text: `${store.progress().done}/${store.progress().total}` }), el('span.stat-label', { text: '解開的機關' })]),
+      el('div.stat', {}, [el('span.stat-value', { text: `${(store.flag('uvMarks', []) || []).length}/5` }), el('span.stat-label', { text: '隱形字跡' })]),
       el('div.stat', {}, [el('span.stat-value', { text: String(store.hintsUsed()) }), el('span.stat-label', { text: '排練備忘' })])
     ]);
   }
+
+  const allMarks = () => (store.flag('uvMarks', []) || []).length >= 5;
 
   function showEnding(id) {
     const script = SCRIPT.finale[id] || SCRIPT.finale.reveal;
     show(el('div.ending-card', {}, [
       el('p.ending-kicker', { text: '第十三幕 · 完成' }),
       el('h2.ending-title', { text: script.title }),
-      el('div.ending-lines', {}, script.lines.map((l) => el('p', { text: l }))),
+      el('div.ending-lines', {}, (allMarks() ? [...script.lines, SCRIPT.finale.seat] : script.lines).map((l) => el('p', { text: l }))),
       statsBlock(),
+      !allMarks() && el('p.ending-note', { text: '「我在看。」——有些字，要用紫光才看得到。' }),
       el('p.ending-note', {
         text: id === 'reveal'
           ? '留念卡：「機關設計：林默」'

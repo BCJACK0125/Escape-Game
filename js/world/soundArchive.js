@@ -72,7 +72,7 @@ export function buildSoundArchive({ scene, interaction, store, game, controls })
       M.paper(labelTexture(`票根 ${i + 1}`, { w: 256, h: 120, size: 44, bg: '#e6dcc0', color: '#2b1f14' }))
     );
     stub.rotation.x = -Math.PI / 2;
-    stub.rotation.z = deg(-8 + i * 7);
+    stub.rotation.z = deg(-98 + i * 7);       // 玩家從西側走過來，字朝著他
     stub.position.set(phoneTable.position.x + dx, 0.815, PHONE_Z + dz);
     stubs.add(stub);
   });
@@ -124,7 +124,7 @@ export function buildSoundArchive({ scene, interaction, store, game, controls })
   interaction.add(gram, {
     id: 'gramophone',
     label: '聲紋唱機',
-    hint: () => (store.isDone('S01') ? '四段錄音、四張照片' : '沒有唱片可放'),
+    hint: () => (store.isDone('S02') ? '唱針停在最後一圈' : store.isDone('S01') ? '五張唱片，等著上唱盤' : '沒有唱片可放'),
     distance: 2.0,
     enabled: () => true,
     onClick: () => game.trigger('S02')
@@ -166,14 +166,15 @@ export function buildSoundArchive({ scene, interaction, store, game, controls })
         emissive: 0x2a2008, emissiveIntensity: 1, transparent: true
       })
     );
-    tag.position.set(0, ROOM.height - 1.62, 0.07);
+    tag.position.set(-0.07, ROOM.height - 1.62, 0);
+    tag.rotation.y = -Math.PI / 2;             // 朝向房間（西側），走過來才看得到號碼
     holder.add(tag);
 
     const lamp = new THREE.Mesh(
       new THREE.SphereGeometry(0.035, 12, 10),
       new THREE.MeshStandardMaterial({ color: 0x0e0e12, emissive: BELL_SPECS[i] ? 0xffd08a : 0xffffff, emissiveIntensity: 0 })
     );
-    lamp.position.set(0, ROOM.height - 1.42, 0.06);
+    lamp.position.set(-0.05, ROOM.height - 1.42, 0);
     holder.add(lamp);
 
     group.add(holder);
@@ -334,6 +335,13 @@ export function buildSoundArchive({ scene, interaction, store, game, controls })
 
   const api = {
     group, ropes, ledSegments,
+    /** 各機關的發聲位置（空間音用） */
+    spots: {
+      phone: [phone.position.x, 0.9, PHONE_Z],
+      gram: [gram.position.x, 1.15, GRAM_Z],
+      ear: [EAST - 0.28, 1.4, 3.0],
+      bell: (i) => [ROPE_X, ROOM.height - 0.2, ROPE_Z[i]]
+    },
 
     pullRope(i) {
       const r = ropes[i];

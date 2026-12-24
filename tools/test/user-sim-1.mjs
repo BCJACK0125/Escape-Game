@@ -35,11 +35,15 @@ const ok = await withPage(8861, async (page, errors) => {
     const readClock = () => document.querySelector('.meter-value')?.textContent || '';
     let presses = 0;
     while (presses < 260 && !store.isDone('P02')) {
-      if (/^03:1[0-9]$/.test(readClock())) { await wait(300); continue; }
-      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD' }));
-      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD' }));
       presses++;
-      await wait(28);
+      if (/^03:1[3-7]$/.test(readClock())) { await wait(300); continue; }
+      // 轉過頭就往回轉；接近時放慢，等讀數跟上再按下一下
+      const [hh, mm] = readClock().split(':').map(Number);
+      const past = hh === 3 && mm > 15 && mm < 59;
+      const code = past ? 'KeyA' : 'KeyD';
+      window.dispatchEvent(new KeyboardEvent('keydown', { code }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code }));
+      await wait(hh === 3 || (hh === 2 && mm > 45) ? 160 : 28);
     }
     await wait(900);
     step('轉燈罩把影子調到 03:15（P02）', store.isDone('P02'),
@@ -68,8 +72,11 @@ const ok = await withPage(8861, async (page, errors) => {
     step('用 UV 燈看完三張海報（L01）', store.isDone('L01'), `目標：「${objective()}」`);
 
     // ── L02 肖像閉眼 ──
-    r = await goAndTap('portrait-1-left');
-    step('順序錯的話三幅肖像會全部復原', !store.isDone('L02') && store.flag('portraitStep', 0) === 0);
+    for (const id of ['portrait-1-left', 'portrait-0-left']) await goAndTap(id);
+    step('只遮了兩幅時不會被判錯', (store.flag('covers') || []).filter(Boolean).length === 2);
+    await goAndTap('portrait-2-both');
+    await wait(700);
+    step('三幅都遮了但不對，會一起睜開眼睛', !store.isDone('L02') && !(store.flag('covers') || []).some(Boolean));
     for (const id of ['portrait-0-left', 'portrait-1-right', 'portrait-2-both']) {
       r = await goAndTap(id);
       if (!r.ok) note(`${id} 準心對到 ${r.hovered}`);

@@ -8,6 +8,7 @@
 import { el } from '../core/util.js';
 import { ITEMS } from '../state/nodes.js';
 import { audio } from '../core/audio.js';
+import { hasArt, artCanvas } from './art.js';
 
 // 道具列上的短名（太長的名字在手機上會擠）
 const SHORT = {
@@ -32,10 +33,10 @@ export function createInventory({ store, hud, panel, onToggleUV }) {
   function render() {
     const ids = store.heldItems().filter((id) => ITEMS[id]);
     bar.hidden = ids.length === 0;
-    bar.replaceChildren(...ids.map((id) => {
+    bar.replaceChildren(...ids.flatMap((id) => {
       const isUV = id === 'uv-lamp';
       const on = isUV ? !!store.flag('uvOn', false) : held === id;
-      return el('button.item-chip', {
+      const chip = el('button.item-chip', {
         type: 'button',
         class: `item-chip${on ? ' is-held' : ''}${isUV ? ' item-chip--uv' : ''}`,
         title: `${ITEMS[id].name}：${ITEMS[id].desc}`,
@@ -43,6 +44,12 @@ export function createInventory({ store, hud, panel, onToggleUV }) {
         dataset: { item: id },
         onclick: (e) => { e.stopPropagation(); api.select(id); }
       }, [name(id)]);
+      if (held !== id || !hasArt(id)) return [chip];
+      // 拿在手上、又有東西可看的：多一顆「細看」
+      return [chip, el('button.item-chip.item-look', {
+        type: 'button', text: '細看', dataset: { look: id },
+        onclick: (e) => { e.stopPropagation(); api.inspect(id); }
+      })];
     }));
     hud.setHeld?.(held ? name(held) : null);
     document.body.classList.toggle('is-holding', !!held);
@@ -65,6 +72,19 @@ export function createInventory({ store, hud, panel, onToggleUV }) {
         hud.toast(`拿在手上：${ITEMS[id].name}。${ITEMS[id].desc}`, 4200);
       }
       render();
+    },
+
+    /** 把道具拿到眼前看 */
+    inspect(id) {
+      if (!hasArt(id)) return;
+      panel.open({
+        id: `look-${id}`,
+        kicker: '拿在手上',
+        title: ITEMS[id].name,
+        subtitle: ITEMS[id].desc,
+        closeLabel: '放下',
+        render(body) { body.append(artCanvas(id)); }
+      });
     },
 
     clear() {
@@ -93,7 +113,7 @@ export function createInventory({ store, hud, panel, onToggleUV }) {
 
   // 面板底部的道具列：面板開著時，玩家一樣能「拿出某樣東西來試」
   panel.setItemSource?.(() => store.heldItems()
-    .filter((id) => ITEMS[id] && id !== 'uv-lamp')
+    .filter((id) => ITEMS[id])
     .map((id) => ({ id, name: name(id), desc: ITEMS[id].desc })));
 
   store.on('item', render);

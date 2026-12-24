@@ -3,14 +3,20 @@
 
 import { el } from '../core/util.js';
 import { panel } from '../ui/panel.js';
-import { ANSWERS } from '../config.js';
+import { ANSWERS, DIR_ARROW } from '../config.js';
 import { audio as A } from '../core/audio.js';
-import { clamp, deg } from '../core/util.js';
+import { clamp } from '../core/util.js';
+import { artCanvas } from '../ui/art.js';
+import { SHEET_LINES, SHEET_RULE } from '../world/materials.js';
+import { nextObjective } from './light.js';
+
+// 重量由排練單的三條關係決定。五樣全部上台只有一種分法：兔＋硬幣 ＝ 帽＋鴿＋硬幣
+const arrows = (dirs, sep = ' ') => dirs.map((d) => DIR_ARROW[d]).join(sep);
 
 const PROPS = [
-  { id: 'rabbit', name: '兔', weight: 3 },
+  { id: 'rabbit', name: '兔', weight: 5 },
   { id: 'dove', name: '鴿', weight: 2 },
-  { id: 'hat', name: '帽', weight: 2 },
+  { id: 'hat', name: '帽', weight: 3 },
   { id: 'coin1', name: '硬幣', weight: 1 },
   { id: 'coin2', name: '硬幣', weight: 1 }
 ];
@@ -32,13 +38,13 @@ export const MAZE = [
 ];
 
 export function registerPhysical(ctx, reg) {
-  const { store, hud, world, engine, interaction } = ctx;
+  const { store, hud, world, controls } = ctx;
   const bench = world.workbench;
 
   // ── M01 道具天平 ──────────────────────────────────────────
   reg('M01-sheet', () => {
     store.addClue('balance-sheet');
-    hud.say('排練單：兔 ＝ 帽 ＋ 硬幣；鴿 ＝ 硬幣 ＋ 硬幣。', 4600);
+    hud.say(`${SHEET_LINES.join('；')}。底下用紅筆寫著：「${SHEET_RULE}」`, 6200);
   });
 
   reg('M01', () => {
@@ -47,9 +53,9 @@ export function registerPhysical(ctx, reg) {
 
     panel.open({
       id: 'M01',
-      kicker: '機關工作檯 · M01',
+      kicker: '機關工作檯',
       title: '道具天平',
-      subtitle: '依排練單的重量關係，讓兩側平衡兩秒。',
+      subtitle: store.pick('兩個空盤，五樣道具。橫樑的軸心連著一個鎖扣。', '依排練單的重量關係，五樣道具都放上去，讓兩側平衡兩秒。'),
       wide: true,
       render(body, api) {
         const placement = {};   // id -> 'left' | 'right' | null
@@ -77,7 +83,9 @@ export function registerPhysical(ctx, reg) {
           beam.style.transform = `rotate(${tilt}deg)`;
           leftPan.replaceChildren(...PROPS.filter((p) => placement[p.id] === 'left').map((p) => el('span.pan-item', { text: p.name })));
           rightPan.replaceChildren(...PROPS.filter((p) => placement[p.id] === 'right').map((p) => el('span.pan-item', { text: p.name })));
-          readout.textContent = `左 ${l}　右 ${r}`;
+          readout.textContent = store.challenge
+            ? (l === r ? (l ? '兩側一樣重' : '') : l > r ? '左邊沉下去' : '右邊沉下去')
+            : `左 ${l}　右 ${r}`;
           chipRow.replaceChildren(...PROPS.map((p) => el('button.chip', {
             type: 'button',
             class: `chip${placement[p.id] ? ' is-' + placement[p.id] : ''}`,
@@ -90,7 +98,8 @@ export function registerPhysical(ctx, reg) {
           })));
 
           const used = PROPS.filter((p) => placement[p.id]).length;
-          const balanced = l > 0 && l === r && used >= 3;
+          const level = l > 0 && l === r;
+          const balanced = level && used === PROPS.length;
           bench.setBalanceTilt(clamp((r - l) / 4, -1, 1));
 
           if (balanced) {
@@ -110,6 +119,8 @@ export function registerPhysical(ctx, reg) {
             clearInterval(holdTimer);
             holdTimer = null;
             api.status('');
+          } else {
+            api.status(level ? '平衡了，但鎖扣沒有動。還有道具沒上台。' : '');
           }
         }
 
@@ -121,7 +132,7 @@ export function registerPhysical(ctx, reg) {
           el('h3.panel-h3', { text: '道具（點一下切換：左 → 右 → 收起）' }),
           chipRow,
           store.hasClue('balance-sheet')
-            ? panel.note('排練單：兔 ＝ 帽 ＋ 硬幣；鴿 ＝ 硬幣 ＋ 硬幣。')
+            ? panel.note(`排練單：${SHEET_LINES.join('；')}。${SHEET_RULE}`)
             : panel.note('牆上好像釘著一張排練單。')
         );
         render();
@@ -163,7 +174,7 @@ export function registerPhysical(ctx, reg) {
 
     panel.open({
       id: 'M02',
-      kicker: '機關工作檯 · M02',
+      kicker: '機關工作檯',
       title: '磁取杖尖',
       subtitle: '在玻璃外面移動磁鐵，杖尖會跟著走。只有那道窄縫能通過。',
       render(body, api) {
@@ -297,15 +308,15 @@ export function registerPhysical(ctx, reg) {
       return;
     }
     if (store.hasItem('wand')) {
-      hud.toast(`刻痕讀出：${ANSWERS.wandDirections.map((d) => ({ N: '北', E: '東', S: '南', W: '西' }[d])).join(' → ')}`);
+      hud.toast(`杖身的刻痕：${arrows(ANSWERS.wandDirections)}`);
       return;
     }
 
     panel.open({
       id: 'M03',
-      kicker: '機關工作檯 · M03',
+      kicker: '機關工作檯',
       title: '組裝魔杖',
-      subtitle: '三段都能轉。讓木紋連成一條線，刻痕才讀得出來。',
+      subtitle: store.pick('三段都能轉。原本是同一根木頭。', '三段都能轉。讓木紋連成一條直線，刻痕才讀得出來。'),
       wide: true,
       render(body, api) {
         const rot = [1, 3, 2];   // 初始都不對
@@ -315,7 +326,7 @@ export function registerPhysical(ctx, reg) {
           row.replaceChildren(...rot.map((r, i) => {
             const seg = el('button.wand-seg', {
               type: 'button',
-              class: `wand-seg${r === 0 ? ' is-aligned' : ''}`,
+              class: `wand-seg${r === 0 && !store.challenge ? ' is-aligned' : ''}`,
               onclick: () => {
                 rot[i] = (rot[i] + 1) % 4;
                 A.softClick();
@@ -323,7 +334,7 @@ export function registerPhysical(ctx, reg) {
                 if (rot.every((v) => v === 0)) done(api);
               }
             }, [
-              el('span.wand-grain', { style: { transform: `translateY(${(r % 4) * 12 - 12}px) rotate(${r * 4}deg)` } }),
+              el('span.wand-grain', { style: { transform: `translateY(${(r % 4) * 12 - 12}px) rotate(${[0, 9, -12, 14][r]}deg)` } }),
               el('span.wand-notch', { style: { top: `${[8, 30, 52, 74][r]}%` } }),
               el('span.wand-index', { text: `第 ${i + 1} 段` })
             ]);
@@ -331,10 +342,11 @@ export function registerPhysical(ctx, reg) {
           }));
         }
         render();
-        body.append(row, panel.note(store.pick('點一下轉 90°。', '點一下轉 90°。三段的木紋接成同一條斜線就對了。')));
+        body.append(row, panel.note(store.pick('點一下轉 90°。', '點一下轉 90°。三段的木紋接成同一條直線就對了。')));
 
         function done(api2) {
-          api2.ok('三段咬合。邊緣的刻痕連成：北 → 東 → 南 → 西。');
+          api2.ok(store.pick('三段咬合。木紋接上的那一刻，刻痕露了出來。', `三段咬合。刻痕露出四個箭頭：${arrows(ANSWERS.wandDirections)}`));
+          row.replaceChildren(artCanvas('wand'));
           A.success();
           store.addItem('wand');
           store.spendItem('wand-tip');
@@ -342,8 +354,8 @@ export function registerPhysical(ctx, reg) {
           store.complete('M03');
           bench.assembleWand();
           hud.flash('ok');
-          hud.setObjective(store.pick('魔杖邊緣的刻痕連成了一組方向', '用杖尖依北、東、南、西碰觸感測牆的節點'));
-          setTimeout(() => panel.close(), 2200);
+          hud.setObjective(store.pick('魔杖上有四個箭頭', `用杖尖依 ${arrows(ANSWERS.wandDirections)} 碰觸感測牆的節點（上下左右的四顆）`));
+          if (!store.challenge) setTimeout(() => panel.close(), 2600);
         }
       }
     });
@@ -368,7 +380,7 @@ export function registerPhysical(ctx, reg) {
       bench.errorFlash();
       A.error();
       hud.flash('fail');
-      hud.toast('這不是下一個方位，序列清除');
+      hud.toast(store.pick('節點一顆一顆暗了下去', '這不是下一個方位，序列清除'));
       return;
     }
 
@@ -376,7 +388,7 @@ export function registerPhysical(ctx, reg) {
     store.setFlag('wandSeq', next);
     bench.litNode(index, true);
     A.tone({ freq: 480 + next.length * 90, dur: 0.28, gain: 0.1, type: 'triangle' });
-    hud.toast(`${next.map((d) => ({ N: '北', E: '東', S: '南', W: '西' }[d])).join('→')}`);
+    hud.toast(arrows(next), 1600);
 
     if (next.length === ANSWERS.wandDirections.length) {
       store.complete('M04');
@@ -386,7 +398,9 @@ export function registerPhysical(ctx, reg) {
       A.latch();
       hud.flash('ok');
       hud.setObjective(store.pick('自動機的側腹打開了', '把魔杖放進自動機的側腹凹槽'));
-      hud.say('齒輪開始運轉，自動機的側腹打開了。', 4200);
+      hud.say('齒輪開始運轉。房間中央，自動機的側腹打開了。', 4200);
+      A.latch(A.spot('automaton', world.automaton.pos));
+      controls.glideTo(world.automaton.sidePos, { hold: 1 });
     }
   });
 
@@ -413,6 +427,6 @@ export function registerPhysical(ctx, reg) {
     store.addClue('star-digit');
     hud.flash('ok');
     hud.say('胸口打開，裡面是一枚刻著 2 的星星徽記。', 4200);
-    hud.setObjective(store.sigilCount() >= 3 ? '把三枚徽記放進中央自動機' : '繼續找其他兩枚徽記');
+    hud.setObjective(nextObjective(store));
   });
 }

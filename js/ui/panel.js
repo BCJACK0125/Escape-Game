@@ -8,6 +8,8 @@ let root = null;
 let current = null;
 const openListeners = new Set();
 let itemSource = () => [];   // 由道具列提供：目前帶在身上的道具
+let clockText = '';          // 面板開著時間也在走：右上角留一個小鐘
+let clockEl = null;
 
 function ensureRoot() {
   if (root) return root;
@@ -33,6 +35,14 @@ export const panel = {
 
   setItemSource(fn) { itemSource = fn; },
 
+  /** 倒數（空字串＝不顯示，例如排練模式） */
+  setClock(text, urgent = false) {
+    clockText = text;
+    if (!clockEl || clockEl.textContent === text) return;
+    clockEl.textContent = text;
+    clockEl.classList.toggle('is-urgent', urgent);
+  },
+
   /**
    * onItem(itemId, api)：面板接受道具時傳入。回傳 true 表示用上了；
    * 回傳 false（或沒有用上）時面板會說「沒有作用」。
@@ -49,6 +59,8 @@ export const panel = {
       onclick: () => this.close()
     });
 
+    clockEl = el('span.panel-clock', { text: clockText, 'aria-hidden': 'true' });
+
     const card = el('section.panel', { class: `panel${wide ? ' panel--wide' : ''}${tall ? ' panel--tall' : ''}` }, [
       el('header.panel-head', {}, [
         el('div.panel-heads', {}, [
@@ -56,7 +68,7 @@ export const panel = {
           el('h2.panel-title', { text: title }),
           subtitle && el('p.panel-sub', { text: subtitle })
         ].filter(Boolean)),
-        closeBtn
+        el('div.panel-corner', {}, [closeBtn, clockEl])
       ]),
       body,
       el('footer.panel-foot', {}, [status, tray])

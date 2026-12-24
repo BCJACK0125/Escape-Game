@@ -1090,3 +1090,69 @@ body.is-holding .hud-reticle { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5p
   :root.touch-mode .hud-topright .hud-items { order: 0; max-width: 56vw; }
   :root.touch-mode .hud-bottomleft { right: auto; max-width: 40vw; }
 }
+
+/* ── 近景的共用小件 ───────────────────────────────────────── */
+/* 面板右上角：退開鈕底下一個小鐘——湊近看的時候，時間照樣在走 */
+.panel-corner { flex: none; display: grid; justify-items: end; gap: 0.35rem; }
+.panel-clock { font-family: var(--font-data); font-size: 0.82rem; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; color: rgba(185, 172, 142, 0.7); }
+.panel-clock.is-urgent { color: var(--brass-lit); }
+.hud-meter.is-readout .meter-track { display: none; }
+.hud-meter.is-readout .meter-head { margin-bottom: 0; align-items: baseline; }
+.hud-meter.is-readout .meter-value { font-size: 1.5rem; letter-spacing: 0.12em; color: var(--brass-lit); }
+
+/* 拿到眼前細看的東西：節目單、照片、魔杖 */
+.art { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.art--programme { max-height: 62vh; width: auto; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55); }
+.art--half-photo { max-height: 21vh; width: auto; filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.6)); }
+.art--wand { width: min(42rem, 100%); }
+.clue-item .art { margin: 0.6rem 0 0; }
+.clue-item .art--programme { max-height: 22rem; }
+.clue-item .art--half-photo { max-height: 11rem; }
+.clue-item .art--wand { width: min(20rem, 100%); }
+.item-look { border-style: dashed; color: var(--brass-lit); }
+
+.keypad-sep { align-self: center; font-family: var(--font-data); font-size: 1.7rem; color: #6ff0b0; animation: pulse 1.1s infinite; }
+.hand-note { margin: 0.9rem 0 0; padding: 0.7rem 0.9rem; background: #e4d8b8; color: #2b1f14; font-family: "Kaiti TC", "BiauKai", "DFKai-SB", "KaiTi", serif; font-size: 1.05rem; line-height: 1.8; transform: rotate(-1.2deg); }
+.voice-print { display: block; width: min(13rem, 100%); height: auto; margin-top: 0.35rem; background: rgba(143, 169, 196, 0.07); }
+.filter-mark { font-size: 1.5rem; color: var(--brass-lit); text-align: center; }
+
+/* 三份日誌與半張照片 */
+.photo-slot { display: grid; justify-items: center; gap: 0.5rem; align-content: center; border: 1px dashed var(--line-soft); padding: 0.4rem; }
+.photo-slot p { margin: 0; font-size: 0.82rem; color: var(--paper-dim); letter-spacing: 0.08em; }
+.draft { display: flex; flex-direction: column; }
+.draft .journal-token { margin: 0; padding: 0.12rem 0.3rem; line-height: 1.6; }
+.draft-sign { margin: 0.2rem 0 0.7rem; text-align: right; font-family: "Kaiti TC", "BiauKai", "DFKai-SB", "KaiTi", serif; color: var(--paper-dim); }
+.draft-pick { margin-top: auto; }
+.draft.is-true { border-color: var(--brass); background: rgba(200, 164, 77, 0.1); }
+
+.poem { margin: 0; text-align: center; font-family: var(--font-display); font-size: var(--step-1); letter-spacing: 0.16em; line-height: 2; color: var(--paper); }
+.poem-mark { display: inline-block; min-width: 1.6em; color: var(--paper-dim); }
+.poem-mark.is-lit { color: #bfe6ff; text-shadow: 0 0 12px rgba(122, 77, 255, 0.95); }
+
+/* 照片在左、三份稿子在右：不用捲動就能對照 */
+@media (min-width: 721px) {
+  .panel-body:has(.photo-slot) { grid-template-columns: minmax(9rem, 13rem) 1fr; align-items: stretch; }
+  .photo-slot { text-align: center; }
+}
+/* 橫拿手機：詩句與徽記在左、鍵盤在右 */
+@media (max-height: 520px) and (min-width: 600px) {
+  .panel:has(.poem) { width: min(44rem, 96vw); }
+  .panel-body:has(.poem) { grid-template-columns: 1fr auto; align-items: start; column-gap: 1.4rem; padding-block: 0.6rem; }
+  .panel-body:has(.poem) .keypad { gap: 0.45rem; }
+  .panel-body:has(.poem) .keypad-keys { gap: 0.35rem; }
+  .panel-body:has(.poem) .keypad-cell { height: 2.2rem; }
+  :root.touch-mode .panel-body:has(.poem) .keypad-key { height: 2.3rem; min-height: 0; }
+  .panel-body:has(.photo-slot) { padding-block: 0.6rem; }
+  .photo-slot { align-content: start; }
+  .draft { padding: 0.4rem 0.5rem; }
+  .draft .journal-head { margin-bottom: 0.1rem; }
+  :root.touch-mode .draft .journal-token { min-height: 0; padding: 0 0.2rem; font-size: 0.84rem; line-height: 1.5; }
+  .draft-sign { margin: 0 0 0.3rem; font-size: 0.82rem; }
+  .panel-body:has(.poem) > :last-child { grid-column: 2; grid-row: 1 / span 2; }
+  .poem { font-size: 1rem; letter-spacing: 0.08em; }
+  .panel-body:has(.poem) .sigil-recap-item { padding: 0.35rem 0.7rem; }
+}
+@media (max-width: 720px), (max-height: 520px) {
+  .art--programme { max-height: 74vh; }
+  .art--half-photo { max-height: 30vh; }
+}

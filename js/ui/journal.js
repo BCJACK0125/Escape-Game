@@ -6,6 +6,7 @@ import { el, formatClock } from '../core/util.js';
 import { panel } from '../ui/panel.js';
 import { CLUES, ITEMS, NODES, LINES, MEMORIES } from '../state/nodes.js';
 import { audio } from '../core/audio.js';
+import { hasArt, artCanvas } from './art.js';
 
 export function createJournal({ store, hud, onReplayMemory, onHintsOpened }) {
   let tab = 'clues';
@@ -54,7 +55,8 @@ export function createJournal({ store, hud, onReplayMemory, onHintsOpened }) {
         el('span.clue-line', { text: LINES[c.line]?.name || '', style: { color: LINES[c.line]?.color } }),
         el('div', {}, [
           el('p.clue-title', { text: c.title }),
-          el('p.clue-text', { text: c.text })
+          el('p.clue-text', { text: typeof c.text === 'function' ? c.text(store) : c.text }),
+          id === 'playbill' && artCanvas('programme')
         ])
       ]);
     }));
@@ -70,7 +72,8 @@ export function createJournal({ store, hud, onReplayMemory, onHintsOpened }) {
         el('span.clue-line', { text: it.key ? `按 ${it.key}` : '道具' }),
         el('div', {}, [
           el('p.clue-title', { text: it.name }),
-          el('p.clue-text', { text: it.desc })
+          el('p.clue-text', { text: it.desc }),
+          hasArt(id) && artCanvas(id)
         ])
       ]);
     }));
@@ -108,12 +111,12 @@ export function createJournal({ store, hud, onReplayMemory, onHintsOpened }) {
         ]),
         el('div.progress-dots', {}, nodes.map((n) => el('span.progress-dot', {
           class: `progress-dot${store.isDone(n.id) ? ' is-done' : store.isOpen(n.id) ? ' is-open' : ''}`,
-          title: `${n.id} ${n.title}`
+          title: store.isDone(n.id) || store.isOpen(n.id) ? n.title : '？'
         })))
       ]));
     }
     wrap.appendChild(el('p.panel-note', {
-      text: `已完成 ${store.progress().done} / ${store.progress().total} 個節點　已用時 ${formatClock(store.state.elapsed)}`
+      text: `已完成 ${store.progress().done} / ${store.progress().total} 個機關　已用時 ${formatClock(store.state.elapsed)}`
     }));
     return wrap;
   }
@@ -149,14 +152,14 @@ export function createJournal({ store, hud, onReplayMemory, onHintsOpened }) {
         : '提示不限次數，但一次只給一級。先確認方向，再連結線索，最後才是動作。'
     }));
     if (!active.length) {
-      wrap.appendChild(el('p.panel-note', { text: '目前沒有進行中的節點。' }));
+      wrap.appendChild(el('p.panel-note', { text: '目前沒有卡住你們的機關。' }));
       return wrap;
     }
     for (const node of active) {
       const used = store.hintLevel(node.id);
       const card = el('div.hint-card', {}, [
         el('div.hint-head', {}, [
-          el('span.hint-id', { text: node.id, style: { color: LINES[node.line]?.color } }),
+          el('span.hint-id', { text: LINES[node.line]?.name || '', style: { color: LINES[node.line]?.color } }),
           el('span.hint-title', { text: node.title })
         ]),
         el('p.hint-sees', { text: node.sees })
@@ -191,7 +194,7 @@ export function createJournal({ store, hud, onReplayMemory, onHintsOpened }) {
           }
         }));
       } else {
-        card.appendChild(el('p.panel-note', { text: '這個節點的提示已經全部聽完。' }));
+        card.appendChild(el('p.panel-note', { text: '這個機關的備忘已經全部聽完。' }));
       }
       wrap.appendChild(card);
     }

@@ -6,7 +6,8 @@ import { panel } from '../ui/panel.js';
 import { orderList, rotaryDial } from '../ui/widgets.js';
 import { ANSWERS } from '../config.js';
 import { SCRIPT } from '../state/nodes.js';
-import { audio as A } from '../core/audio.js';
+import { audio as A, VOICE_SPECS } from '../core/audio.js';
+import { nextObjective } from './light.js';
 
 const TICKETS = [
   { id: 't1', year: 1944, title: '票根 · 一九四四年 十一月 三日', meta: '座位 2 排 12 號' },
@@ -18,16 +19,40 @@ const TICKET_ORDER = ['t2', 't3', 't4', 't1'];   // 依日期由早到晚 → �
 
 // 五張唱片：voice = VOICE_SPECS 索引（0 最年輕），rope = 槽位號
 const RECORDS = [
-  { id: 'r1', title: '唱片 甲', meta: '槽位 3', voice: 4, rope: 3 },
-  { id: 'r2', title: '唱片 乙', meta: '槽位 4', voice: 0, rope: 4 },
-  { id: 'r3', title: '唱片 丙', meta: '槽位 1', voice: 3, rope: 1 },
-  { id: 'r4', title: '唱片 丁', meta: '槽位 5', voice: 2, rope: 5 },
-  { id: 'r5', title: '唱片 戊', meta: '槽位 2', voice: 1, rope: 2 }
+  { id: 'r1', title: '唱片 甲', meta: '片心印著 3', voice: 4, rope: 3 },
+  { id: 'r2', title: '唱片 乙', meta: '片心印著 4', voice: 0, rope: 4 },
+  { id: 'r3', title: '唱片 丙', meta: '片心印著 1', voice: 3, rope: 1 },
+  { id: 'r4', title: '唱片 丁', meta: '片心印著 5', voice: 2, rope: 5 },
+  { id: 'r5', title: '唱片 戊', meta: '片心印著 2', voice: 1, rope: 2 }
 ];
+
+// 挑戰模式的手寫紙條：說清楚規則，但要自己把它翻成動作
+const TICKET_NOTE = '要找我，就照我們見面的先後，一排一排撥。';
+
+/** 聲紋：畫出這個聲音的波形。年輕＝又密又整齊，年長＝又疏又毛。聽不清楚的人也能用看的 */
+function voicePrint(index) {
+  const spec = VOICE_SPECS[index];
+  const c = el('canvas.voice-print', { width: 220, height: 44, 'aria-hidden': 'true' });
+  const g = c.getContext('2d');
+  g.strokeStyle = '#a9c2dc';
+  g.lineWidth = 1.6;
+  g.beginPath();
+  let seed = index * 97 + 13;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  for (let x = 0; x <= 220; x++) {
+    const envelope = 0.35 + 0.65 * Math.abs(Math.sin((x / 220) * Math.PI * (spec.rate * 0.9)));
+    const y = 22 + Math.sin(x * spec.base * 0.0046) * 15 * envelope + rnd() * spec.rough * 34;
+    if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+  g.stroke();
+  return c;
+}
 
 export function registerSound(ctx, reg) {
   const { store, hud, audio, world, engine, controls, interaction } = ctx;
   const sound = world.sound;
+  const at = (id) => A.spot(id, sound.spots[id]);
+  const bellAt = (i) => A.spot(`bell-${i}`, sound.spots.bell(i));
 
   // ── S01 票根電話 ──────────────────────────────────────────
   reg('S01', () => {
@@ -35,7 +60,7 @@ export function registerSound(ctx, reg) {
     if (store.challenge) { openTicketsPlain(); return; }
     panel.open({
       id: 'S01',
-      kicker: '聲音檔案區 · S01',
+      kicker: '聲音檔案區',
       title: '票根與轉盤電話',
       subtitle: '四張票根、四個座位號。先決定順序，再撥號。',
       wide: true,
@@ -89,9 +114,9 @@ export function registerSound(ctx, reg) {
   function openTicketsPlain() {
     panel.open({
       id: 'S01',
-      kicker: '聲音檔案區 · S01',
+      kicker: '聲音檔案區',
       title: '票根與轉盤電話',
-      subtitle: '桌上散著四張票根。電話還有電。',
+      subtitle: '桌上散著四張票根，底下壓著一張手寫的紙條。電話還有電。',
       wide: true,
       render(body, api) {
         const stubs = el('div.ticket-grid', {}, TICKETS.map((t) => el('div.ticket', {}, [
@@ -110,7 +135,10 @@ export function registerSound(ctx, reg) {
             }
           }
         });
-        body.append(el('div.two-col', {}, [stubs, dial.root]));
+        body.append(el('div.two-col', {}, [
+          el('div', {}, [stubs, el('p.hand-note', { text: `「${TICKET_NOTE}」` })]),
+          dial.root
+        ]));
       }
     });
   }
@@ -118,10 +146,10 @@ export function registerSound(ctx, reg) {
   async function playMessage() {
     store.addClue('phone-order');
     hud.setCinematic(true);
-    await A.phoneRing(2);
+    await A.phoneRing(2, at('phone'));
     for (const line of SCRIPT.phoneMessage) {
       hud.say(line, 3400);
-      A.speak(3, 2.4);
+      A.speak(3, 2.4, at('phone'));
       await wait(3200);
     }
     hud.clearSubtitle();
@@ -139,11 +167,11 @@ export function registerSound(ctx, reg) {
       hud.say('唱機是空的。也許電話裡的人會說該放什麼。', 3400);
       return;
     }
-    if (store.isDone('S02')) { hud.toast(`鐘繩順序：${ANSWERS.bellSequence.join('-')}`); return; }
+    if (store.isDone('S02')) { hud.toast(`片心的號碼依序是 ${ANSWERS.bellSequence.join('、')}`); return; }
 
     panel.open({
       id: 'S02',
-      kicker: '聲音檔案區 · S02',
+      kicker: '聲音檔案區',
       title: '聲紋唱片',
       subtitle: store.pick('五張唱片、五個空槽。', '五張唱片、五個年紀，說的是同一句話。從最年輕排到最年長。'),
       wide: true,
@@ -154,7 +182,8 @@ export function registerSound(ctx, reg) {
             id: r.id,
             title: r.title,
             meta: r.meta,
-            action: { label: '試聽', onClick: () => A.speak(r.voice, 1.9) }
+            media: () => voicePrint(r.voice),
+            action: { label: '試聽', onClick: () => A.speak(r.voice, 1.9, at('gram')) }
           })),
           slotLabels: store.challenge ? ['第一槽', '第二槽', '第三槽', '第四槽', '第五槽'] : ['最年輕', '第二', '第三', '第四', '最年長'],
           submitLabel: '放上唱盤',
@@ -162,13 +191,14 @@ export function registerSound(ctx, reg) {
             const correct = RECORDS.slice().sort((a, b) => a.voice - b.voice).map((r) => r.id);
             if (order.join() === correct.join()) {
               const ropes = order.map((id) => RECORDS.find((r) => r.id === id).rope);
-              api.ok(`每放對一張就亮一格。槽位讀出來是 ${ropes.join('-')}。`);
+              api.ok(store.pick('五個聲音接成了一句話。片心的號碼由上到下亮了一遍。', `每放對一張就亮一格。片心的號碼讀出來是 ${ropes.join('-')}。`));
               A.chord([0, 2, 4]);
               store.addClue('bell-order');
               store.complete('S02');
               hud.flash('ok');
-              hud.setObjective(store.pick('唱片給了一組順序', '依 4-2-5-1-3 拉下五條鐘繩'));
-              setTimeout(() => {
+              hud.setObjective(store.pick('「那也是鐘的順序。」', '依 4-2-5-1-3 拉下五條鐘繩'));
+              // 挑戰模式不替玩家收面板：號碼就在眼前，看完自己退開
+              if (!store.challenge) setTimeout(() => {
                 panel.close();
                 hud.say('鐘繩就在唱機旁邊，天花板垂下來的那五條。', 4200);
               }, 2200);
@@ -178,7 +208,7 @@ export function registerSound(ctx, reg) {
             }
           }
         });
-        body.append(list.root, panel.note('先按「試聽」聽出年紀，再用箭頭調整順序。'));
+        body.append(list.root, panel.note('按「試聽」聽聲音，或看片套上的聲紋；用箭頭調整順序。'));
       }
     });
   });
@@ -196,24 +226,18 @@ export function registerSound(ctx, reg) {
     if (!store.isDone('S02')) { hud.toast('還沒有可播的順序'); return; }
     hud.toast('重播音序');
     sound.showSequenceLights(ANSWERS.bellSequence, 620);
-    await A.playBellSequence(ANSWERS.bellSequence, 0.62);
+    await A.playBellSequence(ANSWERS.bellSequence, 0.62, bellAt);
   });
 
   reg('S03', ({ rope } = {}) => {
-    if (store.isDone('S03')) {
-      sound.pullRope(rope);
-      A.bell(rope);
-      return;
-    }
+    sound.pullRope(rope);
+    A.bell(rope, { out: bellAt(rope) });
+    if (store.isDone('S03')) return;
     if (!store.isDone('S02')) {
-      sound.pullRope(rope);
-      A.bell(rope);
-      hud.say('鐘響了，但沒有人告訴你順序。', 3000);
+      hud.say('鐘響了，又靜下來。單獨一聲，好像沒有意義。', 3000);
       return;
     }
 
-    sound.pullRope(rope);
-    A.bell(rope);
     sound.flashRope(rope, true);
     setTimeout(() => sound.flashRope(rope, false), 380);
 
@@ -221,17 +245,24 @@ export function registerSound(ctx, reg) {
     const expected = ANSWERS.bellSequence;
     const ok = input.every((v, i) => v === expected[i]);
 
+    // 挑戰模式：五聲都拉完才評斷，不能一條一條試出來
+    if (!ok && store.challenge && input.length < expected.length) {
+      store.setFlag('bellInput', input);
+      hud.toast('●'.repeat(input.length) + '○'.repeat(expected.length - input.length), 1500);
+      return;
+    }
+
     if (!ok) {
       store.setFlag('bellInput', []);
       sound.errorFlash();
       A.error();
       hud.flash('fail');
-      hud.toast('紅閃一下，輸入清除了');
+      hud.toast(store.pick('五聲鐘響各散各的，沒有合在一起', '紅閃一下，輸入清除了'));
       return;
     }
 
     store.setFlag('bellInput', input);
-    hud.toast(`${input.join('-')}`);
+    hud.toast(store.pick('●'.repeat(input.length) + '○'.repeat(expected.length - input.length), input.join('-')), 1500);
 
     if (input.length === expected.length) {
       store.setFlag('bellInput', []);
@@ -259,6 +290,7 @@ export function registerSound(ctx, reg) {
     progress = 0;
     grace = 0.9;
     interaction.setEnabled(false);
+    world.room.setHush(true);          // 房間屏住呼吸：全場收暗，只剩那一圈燈
     document.body.classList.add('mode-silence');
     A.startDrone({ id: 'silence', freq: 52, gain: 0.05 });
     const touchMode = document.documentElement.classList.contains('touch-mode');
@@ -285,6 +317,7 @@ export function registerSound(ctx, reg) {
   function exitSilence(success = false) {
     if (!listening) return;
     listening = false;
+    world.room.setHush(false);
     interaction.setEnabled(true);
     document.body.classList.remove('mode-silence');
     A.stopDrone('silence');
@@ -343,8 +376,9 @@ export function registerSound(ctx, reg) {
       A.success();
       hud.flash('ok');
       store.complete('S04');
-      hud.setObjective('播放暗格裡的迷你留聲機');
-      hud.say('LED 填滿。牆下方彈開一個暗格。', 4200);
+      hud.setObjective(store.pick('牆腳有東西彈開了', '播放暗格裡的迷你留聲機'));
+      hud.say('一整圈燈都亮了。雕塑底下彈開一個暗格。', 4200);
+      controls.glideTo([5.7, 0.62, 3.0], { hold: 0.9 });
     }
   });
 
@@ -356,7 +390,7 @@ export function registerSound(ctx, reg) {
     A.gramophoneHiss(true);
     for (const line of SCRIPT.gramophone) {
       hud.say(line, 3600);
-      A.speak(3, 2.9);
+      A.speak(3, 2.9, at('ear'));
       await wait(3400);
     }
     A.gramophoneHiss(false);
@@ -379,5 +413,6 @@ export function registerSound(ctx, reg) {
     A.chord([1, 3, 4]);
     hud.flash('ok');
     hud.toast('取得月亮徽記（背面刻著 7）');
+    hud.setObjective(nextObjective(store));
   });
 }

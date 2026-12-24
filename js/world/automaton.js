@@ -7,7 +7,7 @@ import { damp, deg } from '../core/util.js';
 
 const POS = { x: 0, z: -1.2 };
 
-export function buildAutomaton({ scene, interaction, store, game, controls }) {
+export function buildAutomaton({ scene, interaction, store, game, controls, camera }) {
   const group = new THREE.Group();
   group.position.set(POS.x, 0, POS.z);
   scene.add(group);
@@ -31,13 +31,16 @@ export function buildAutomaton({ scene, interaction, store, game, controls }) {
   group.add(torso);
 
   // 胸腔玻璃與齒輪
-  const chestGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.3), M.glass({ opacity: 0.3 }));
-  chestGlass.position.set(0, 1.02, 0.24);
+  const chestBack = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.34), new THREE.MeshStandardMaterial({ color: 0x120c08, roughness: 1 }));
+  chestBack.position.set(0, 1.04, 0.232);
+  group.add(chestBack);
+  const chestGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.34), M.glass({ opacity: 0.1 }));
+  chestGlass.position.set(0, 1.04, 0.272);
   group.add(chestGlass);
   const gears = [];
   for (const [gx, gy, r, teeth] of [[-0.08, 1.02, 0.11, 12], [0.09, 0.96, 0.08, 9], [0.05, 1.14, 0.06, 8]]) {
     const gear = new THREE.Group();
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.02, 18), brass);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.02, 18), M.brass({ metalness: 0.45, roughness: 0.55 }));
     disc.rotation.x = Math.PI / 2;
     gear.add(disc);
     for (let i = 0; i < teeth; i++) {
@@ -47,23 +50,47 @@ export function buildAutomaton({ scene, interaction, store, game, controls }) {
       t.rotation.z = a;
       gear.add(t);
     }
-    gear.position.set(gx, gy, 0.2);
+    gear.position.set(gx, gy, 0.247);
     gear.userData.speed = (0.4 + Math.random() * 0.5) * (Math.random() > 0.5 ? 1 : -1);
     gears.push(gear);
     group.add(gear);
   }
 
-  // 頭部與眼睛
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 18), brass);
-  head.position.y = 1.62;
+  // 頭部與眼睛：整顆頭是一個群組，才能轉過來看人
+  const HEAD_Y = 1.62;
+  const headGroup = new THREE.Group();
+  headGroup.position.y = HEAD_Y;
+  group.add(headGroup);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.1, 14), dark);
+  neck.position.y = 1.41;
+  group.add(neck);
+  // 臉用霧面黃銅：太亮的話幕邊的紅光會在鼻頭聚成一點，變成小丑鼻子
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 18), M.brass({ metalness: 0.55, roughness: 0.66 }));
   head.castShadow = true;
-  group.add(head);
+  headGroup.add(head);
   const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.26, 20), dark);
-  hat.position.y = 1.84;
-  group.add(hat);
+  hat.position.y = 0.22;
+  headGroup.add(hat);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.243, 0.245, 0.04, 20), M.velvet({ color: 0x8a2a3a }));
+  band.position.y = 0.12;
+  headGroup.add(band);
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.02, 24), dark);
-  brim.position.y = 1.71;
-  group.add(brim);
+  brim.position.y = 0.09;
+  headGroup.add(brim);
+  // 下顎的縫與領結：讓它像一個人，而不是一顆球
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.012, 0.02), dark);
+  mouth.position.set(0, -0.1, 0.215);
+  headGroup.add(mouth);
+  for (const sx of [-1, 1]) {
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.12, 0.016), dark);
+    seam.position.set(sx * 0.066, -0.145, 0.174);
+    seam.rotation.x = deg(40);            // 順著下巴的弧度，不然會懸在臉外面
+    headGroup.add(seam);
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.1, 10), M.velvet({ color: 0x8a2a3a }));
+    bow.rotation.z = sx * Math.PI / 2;
+    bow.position.set(sx * 0.05, 1.4, 0.245);
+    group.add(bow);
+  }
 
   const eyes = [];
   for (const sx of [-0.09, 0.09]) {
@@ -71,9 +98,9 @@ export function buildAutomaton({ scene, interaction, store, game, controls }) {
       new THREE.SphereGeometry(0.035, 12, 10),
       new THREE.MeshStandardMaterial({ color: 0x120e08, emissive: 0xffb347, emissiveIntensity: 0 })
     );
-    eye.position.set(sx, 1.64, 0.21);
+    eye.position.set(sx, 0.02, 0.21);
     eyes.push(eye);
-    group.add(eye);
+    headGroup.add(eye);
   }
 
   // 手臂
@@ -202,9 +229,31 @@ export function buildAutomaton({ scene, interaction, store, game, controls }) {
   let nodTimer = 0;
   let journalOut = 0;
   let journalTarget = 0;
+  let headYaw = 0;          // 頭現在轉到的角度
+  let headWant = 0;
+  let turnSound = 0;
+
+  /** 玩家在自動機的哪個方位（相對它的正面），超出頸部能轉的範圍就夾住 */
+  function bearing() {
+    if (!camera) return 0;
+    const a = Math.atan2(camera.position.x - POS.x, camera.position.z - POS.z);
+    return Math.max(-1.35, Math.min(1.35, a));
+  }
+  /** 玩家的視線裡有沒有它 */
+  function seen() {
+    const dx = POS.x - camera.position.x;
+    const dz = POS.z - camera.position.z;
+    const d = Math.hypot(dx, dz) || 1;
+    return (-Math.sin(controls.yaw) * dx - Math.cos(controls.yaw) * dz) / d > 0.45;
+  }
 
   const api = {
     group, slots, eyes, journal,
+    /** 頭轉過一格時呼叫（播齒輪聲） */
+    onTurn: null,
+    pos: [POS.x, 1.4, POS.z],
+    sidePos: [POS.x - 0.36, 1.0, POS.z],
+    get headYaw() { return headYaw; },
 
     setSlot(kind, filled) {
       const slot = slots[kind];
@@ -256,9 +305,23 @@ export function buildAutomaton({ scene, interaction, store, game, controls }) {
       // 點頭
       if (nodTimer > 0) {
         nodTimer -= dt;
-        head.position.y = 1.62 - Math.abs(Math.sin(nodTimer * 6)) * 0.05;
-        hat.position.y = 1.84 - Math.abs(Math.sin(nodTimer * 6)) * 0.05;
-        brim.position.y = 1.71 - Math.abs(Math.sin(nodTimer * 6)) * 0.05;
+        const dip = Math.abs(Math.sin(nodTimer * 6));
+        headGroup.position.y = HEAD_Y - dip * 0.04;
+        headGroup.rotation.x = dip * 0.22;
+      } else headGroup.rotation.x = damp(headGroup.rotation.x, 0, 6, dt);
+
+      // 頭會跟著人。醒來之前，只在沒有人看著它的時候轉——
+      // 玩家回過頭才發現它剛才不是面向這裡。
+      if (camera) {
+        const awake = store.isDone('G01');
+        const stirring = !awake && store.sigilCount() > 0;
+        if (awake) headWant = bearing();
+        else if (stirring && !seen()) headWant = bearing();
+        const before = headYaw;
+        headYaw = damp(headYaw, headWant, awake ? 2.2 : 9, dt);
+        headGroup.rotation.y = headYaw;
+        turnSound += Math.abs(headYaw - before);
+        if (turnSound > 0.42) { turnSound = 0; api.onTurn?.(); }
       }
 
       journalOut = damp(journalOut, journalTarget, 3, dt);

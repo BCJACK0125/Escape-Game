@@ -4,7 +4,7 @@
 
 import THREE from './three.js';
 import { PLAYER, ROOM } from '../config.js';
-import { clamp, damp } from './util.js';
+import { clamp, damp, smoothstep, prefersReducedMotion } from './util.js';
 
 const FORWARD = new THREE.Vector3();
 const RIGHT = new THREE.Vector3();
@@ -14,6 +14,8 @@ export function createControls({ camera, dom, engine, store }) {
   const colliders = [];   // { minX, maxX, minZ, maxZ, tall? }
   const velocity = new THREE.Vector3();
   const tapHandlers = new Set();
+  const stepHandlers = new Set();
+  let glide = null;        // 視線被牽引：{ t, dur, hold, yaw0, dyaw, pitch0, dpitch, resolve }
 
   let yaw = PLAYER.spawn.yaw;
   let pitch = 0;
@@ -73,7 +75,7 @@ export function createControls({ camera, dom, engine, store }) {
 
   function onPointerMove(e) {
     if (locked) {
-      if (!enabled || frozen) return;
+      if (!enabled || frozen || glide) return;
       const dx = e.movementX || 0;
       const dy = e.movementY || 0;
       if (Math.abs(dx) + Math.abs(dy) > 1) markInput();
@@ -84,7 +86,7 @@ export function createControls({ camera, dom, engine, store }) {
     }
     if (dragPointerId !== null && e.pointerId !== dragPointerId) return;
     updateNDC(e);
-    if (!dragging || !enabled || frozen) return;
+    if (!dragging || !enabled || frozen || glide) { dragStart.x = e.clientX; dragStart.y = e.clientY; return; }
     const dx = e.clientX - dragStart.x;
     const dy = e.clientY - dragStart.y;
     dragMoved = Math.max(dragMoved, Math.abs(dx) + Math.abs(dy));
@@ -108,7 +110,7 @@ export function createControls({ camera, dom, engine, store }) {
     dom.classList.remove('dragging');
     try { dom.releasePointerCapture?.(e.pointerId); } catch { /* 同上 */ }
     if (e.button !== 0) return;
-    if (!enabled || frozen) return;          // 過場中不接受點擊
+    if (!enabled || frozen || glide) return; // 過場中不接受點擊
     if (locked || (!wasDrag && quick)) {
       markInput();
       for (const fn of tapHandlers) {
@@ -140,20 +142,41 @@ export function createControls({ camera, dom, engine, store }) {
     return false;
   }
 
+  function updateGlide(dt) {
+    if (!glide) return;
+    glide.t += dt;
+    const k = smoothstep(clamp(glide.t / glide.dur, 0, 1));
+    yaw = glide.yaw0 + glide.dyaw * k;
+    pitch = glide.pitch0 + glide.dpitch * k;
+    if (glide.move) {
+      camera.position.x = glide.x0 + (glide.move[0] - glide.x0) * k;
+      camera.position.z = glide.z0 + (glide.move[1] - glide.z0) * k;
+    }
+    if (glide.t >= glide.dur + glide.hold) {
+      const { resolve } = glide;
+      glide = null;
+      resolve();
+    }
+  }
+
   function update(dt) {
     idleTime += dt;
+    updateGlide(dt);
+    const live = enabled && !frozen && !glide;
 
     let ax = 0, az = 0;
-    if (enabled && !frozen) {
+    if (live) {
       if (keys.has('KeyW') || keys.has('ArrowUp')) az += 1;
       if (keys.has('KeyS') || keys.has('ArrowDown')) az -= 1;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) ax -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight')) ax += 1;
     }
 
-    if (enabled && !frozen) {
+    if (live) {
       ax = clamp(ax + moveAxis.x, -1, 1);
       az = clamp(az + moveAxis.z, -1, 1);
+      // 頂著牆走也是在動：速度是 0，但人不是靜止的（靜默感測看的是這個）
+      if (Math.abs(ax) + Math.abs(az) > 0.05) markInput();
     }
 
     const running = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -179,7 +202,11 @@ export function createControls({ camera, dom, engine, store }) {
     moving = planarSpeed > 0.25;
 
     // 走路晃動：只有真的在動才累積相位，停下時平滑歸零
+    const stepsBefore = Math.floor(bobPhase / (Math.PI * 2));
     bobPhase += planarSpeed * dt * PLAYER.bobSpeed;
+    if (moving && Math.floor(bobPhase / (Math.PI * 2)) !== stepsBefore) {
+      for (const fn of stepHandlers) fn(running);
+    }
     const bob = Math.sin(bobPhase) * PLAYER.bobAmount * Math.min(1, planarSpeed / PLAYER.walkSpeed);
     camera.position.y = damp(camera.position.y, PLAYER.eyeHeight + bob, 14, dt);
 
@@ -211,6 +238,34 @@ export function createControls({ camera, dom, engine, store }) {
     setCenterRest(v) {
       centerRest = !!v;
       if (v) pointerNDC.set(0, 0);
+    },
+    /** 每踏出一步（腳步聲用） */
+    onStep(fn) { stepHandlers.add(fn); return () => stepHandlers.delete(fn); },
+    get gliding() { return !!glide; },
+    /**
+     * 機關有反應時，把玩家的視線輕輕帶過去。
+     * 預設位置不動；給 move: [x, z] 時順便帶到看得清楚的位置（例如調燈罩時要看得到鐘）。
+     * 尊重「減少動態效果」；距離已經很近或正看著它時也不轉。
+     */
+    glideTo([x, y, z], { dur = 0.9, hold = 0.9, move = null } = {}) {
+      if (glide) return Promise.resolve();
+      if (move && collides(move[0], move[1])) move = null;
+      const [px, pz] = move || [camera.position.x, camera.position.z];
+      const dx = x - px;
+      const dz = z - pz;
+      let dyaw = (Math.atan2(-dx, -dz) - yaw) % (Math.PI * 2);
+      if (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      const want = clamp(Math.atan2(y - camera.position.y, Math.max(0.3, Math.hypot(dx, dz))), -0.9, 0.9);
+      if (prefersReducedMotion()) {
+        // 不做滑動；但要換位置的場合直接站好，否則看不到機關
+        if (move) { this.teleport(px, pz, yaw + dyaw); pitch = want; }
+        return Promise.resolve();
+      }
+      if (!move && Math.abs(dyaw) < 0.2 && Math.abs(want - pitch) < 0.2) return Promise.resolve();
+      return new Promise((resolve) => {
+        glide = { move, x0: camera.position.x, z0: camera.position.z, t: 0, dur: dur + Math.abs(dyaw) * 0.18, hold, yaw0: yaw, dyaw, pitch0: pitch, dpitch: want - pitch, resolve };
+      });
     },
     onTap(fn) { tapHandlers.add(fn); return () => tapHandlers.delete(fn); },
     addCollider(box) { colliders.push(box); },

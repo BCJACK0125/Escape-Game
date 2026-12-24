@@ -58,6 +58,10 @@ const ok = await withPage(8741, async (page, errors) => {
     await wait(1800);
     ctx.panel.close();
 
+    // 抽屜打開後會把視線帶向三面牆，等控制權交還再點東西
+    for (let i = 0; i < 60 && (ctx.controls.gliding || ctx.cinema?.active); i++) await wait(100);
+    await wait(300);
+
     // ── Raycaster 互動路徑（hover → 提示 → 點擊觸發）──
     const entry = ctx.interaction.get('invitation');
     add('互動點有被註冊', !!entry);
@@ -137,7 +141,7 @@ const ok = await withPage(8741, async (page, errors) => {
     add('第二結局（保護）可完成', store.isDone('F02') && store.flag('ending') === 'protect');
     ctx.game.trigger('F03', { rope: 0 });
     ctx.game.trigger('F03', { rope: 1 });
-    await wait(9000);
+    for (let i = 0; i < 80 && !/落幕/.test(document.getElementById('screen')?.textContent || ''); i++) await wait(250);
     add('謝幕後給出落幕結局卡', store.state.ending === 'protect' && /落幕/.test(document.getElementById('screen')?.textContent || ''));
 
     return out;

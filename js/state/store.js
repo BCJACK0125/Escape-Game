@@ -3,7 +3,7 @@
 // 存檔：把整個 state 序列化進 localStorage，無後端。
 
 import { emitter, debounce } from '../core/util.js';
-import { NODES, NODE_MAP } from './nodes.js';
+import { NODES, NODE_MAP, actOf } from './nodes.js';
 import { SAVE_KEY, SETTINGS_KEY, TIME_MODES, GUIDE_DEFAULT, HINT_DELAYS } from '../config.js';
 
 const SAVE_VERSION = 1;
@@ -68,6 +68,7 @@ export const store = {
       return {
         progress: Object.keys(data.done || {}).length,
         total: NODES.length,
+        act: actOf((id) => !!data.done?.[id]).name,
         elapsed: data.elapsed || 0,
         sigils: Object.keys(data.sigils || {}).length,
         mode: data.mode || 'standard'

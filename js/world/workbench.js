@@ -51,7 +51,7 @@ export function buildWorkbench({ scene, interaction, store, game, controls }) {
   // 牆上排練單
   const sheet = new THREE.Mesh(
     new THREE.PlaneGeometry(0.62, 0.46),
-    M.paper(rehearsalSheetTexture())
+    M.paper(rehearsalSheetTexture(), { color: 0x948d7c })   // 工作燈就在旁邊，壓暗紙面墨字才清楚
   );
   sheet.position.set(WEST + 0.02, 1.62, 0.0);
   sheet.rotation.y = Math.PI / 2;
@@ -101,22 +101,47 @@ export function buildWorkbench({ scene, interaction, store, game, controls }) {
     onClick: () => game.trigger('M01')
   });
 
-  // 四個道具模型（放在檯面上，視覺提示）
+  // 五樣道具（放在檯面上）：兔、鴿、帽、兩枚硬幣——和天平面板裡的一樣多
   const propModels = new THREE.Group();
-  const propDefs = [
-    { name: '兔', z: 0.42, geo: new THREE.SphereGeometry(0.055, 14, 10), color: 0xd8cfc0 },
-    { name: '鴿', z: 0.62, geo: new THREE.ConeGeometry(0.05, 0.11, 12), color: 0xe4e2dc },
-    { name: '帽', z: 0.82, geo: new THREE.CylinderGeometry(0.055, 0.065, 0.07, 16), color: 0x1e1a1f },
-    { name: '硬幣', z: 1.0, geo: new THREE.CylinderGeometry(0.035, 0.035, 0.012, 18), color: 0xc8a44d }
-  ];
-  for (const def of propDefs) {
-    const mesh = new THREE.Mesh(def.geo, new THREE.MeshStandardMaterial({
-      color: def.color, roughness: 0.6, metalness: def.name === '硬幣' ? 0.9 : 0.1,
-      emissive: 0x0e0c0a, emissiveIntensity: 1
-    }));
-    mesh.position.set(bench.position.x - 0.12, 0.94, def.z);
-    propModels.add(mesh);
-  }
+  const matte = (color, metalness = 0.1) => new THREE.MeshStandardMaterial({
+    color, roughness: 0.6, metalness, emissive: 0x0e0c0a, emissiveIntensity: 1
+  });
+  const part = (geo, mat, x, y, z, rot = null, scale = null) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    if (rot) m.rotation.set(...rot);
+    if (scale) m.scale.set(...scale);
+    return m;
+  };
+  const prop = (z, parts) => {
+    const g = new THREE.Group();
+    g.position.set(bench.position.x - 0.1, 0.9, z);
+    parts.forEach((p) => g.add(p));
+    propModels.add(g);
+  };
+  const fur = matte(0xd8cfc0);
+  const feather = matte(0xe4e2dc);
+  const felt = matte(0x2a2429);
+  const gold = matte(0xc8a44d, 0.9);
+  prop(0.42, [
+    part(new THREE.SphereGeometry(0.055, 14, 10), fur, 0, 0.05, 0, null, [1.2, 0.95, 0.95]),
+    part(new THREE.SphereGeometry(0.034, 12, 10), fur, 0.055, 0.1, 0),
+    part(new THREE.CylinderGeometry(0.008, 0.011, 0.075, 8), fur, 0.045, 0.16, -0.015, [0.12, 0, 0.18]),
+    part(new THREE.CylinderGeometry(0.008, 0.011, 0.075, 8), fur, 0.045, 0.16, 0.015, [-0.12, 0, 0.18])
+  ]);
+  prop(0.62, [
+    part(new THREE.SphereGeometry(0.042, 14, 10), feather, 0, 0.05, 0, null, [1.45, 0.9, 0.9]),
+    part(new THREE.SphereGeometry(0.024, 12, 10), feather, 0.055, 0.092, 0),
+    part(new THREE.ConeGeometry(0.008, 0.022, 8), gold, 0.086, 0.09, 0, [0, 0, -Math.PI / 2]),
+    part(new THREE.ConeGeometry(0.03, 0.09, 8), feather, -0.075, 0.056, 0, [0, 0, Math.PI / 2], [1, 1, 0.5])
+  ]);
+  prop(0.82, [
+    part(new THREE.CylinderGeometry(0.05, 0.045, 0.085, 18), felt, 0, 0.048, 0),
+    part(new THREE.CylinderGeometry(0.08, 0.08, 0.007, 20), felt, 0, 0.005, 0),
+    part(new THREE.CylinderGeometry(0.047, 0.0465, 0.014, 18), matte(0x7c2233), 0, 0.02, 0)
+  ]);
+  prop(0.98, [part(new THREE.CylinderGeometry(0.032, 0.032, 0.008, 20), gold, 0, 0.006, 0)]);
+  prop(1.07, [part(new THREE.CylinderGeometry(0.032, 0.032, 0.008, 20), gold, 0.02, 0.006, 0)]);
   group.add(propModels);
 
   // ── 玻璃櫃（M02）──────────────────────────────────────────

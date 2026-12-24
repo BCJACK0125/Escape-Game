@@ -8,7 +8,7 @@ import { createInteraction } from './core/interaction.js';
 import { audio } from './core/audio.js';
 import { ambience, gearShift } from './core/score.js';
 import { store } from './state/store.js';
-import { MEMORIES, SCRIPT } from './state/nodes.js';
+import { MEMORIES, SCRIPT, actOf } from './state/nodes.js';
 import { createHUD } from './ui/hud.js';
 import { createMenu } from './ui/menu.js';
 import { createJournal } from './ui/journal.js';
@@ -23,9 +23,10 @@ import { buildGallery } from './world/gallery.js';
 import { buildSoundArchive } from './world/soundArchive.js';
 import { buildWorkbench } from './world/workbench.js';
 import { buildStage } from './world/stage.js';
+import { buildUV } from './world/uv.js';
 import { createPuzzles } from './puzzles/index.js';
 import { PLAYER, TIME_MODES } from './config.js';
-import { wait } from './core/util.js';
+import { wait, formatClock } from './core/util.js';
 
 const RESTART_KEY = 'act13:restart';
 const NUDGE_AFTER = 240;          // 幾秒沒有任何進展，轉盤電話就會響（提示鈕發光）
@@ -49,7 +50,7 @@ const interaction = createInteraction({ engine, camera: engine.camera, controls,
 const cinema = createCinema({ audio, controls });
 const items = createInventory({
   store, hud, panel,
-  onToggleUV: () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyU' }))
+  onToggleUV: () => ctx.toggleUV?.()
 });
 
 const game = { trigger: () => {} };
@@ -101,6 +102,7 @@ const menu = createMenu({
       store.setGuide(level);
       items.render();
       if (store.isDone('G02') && !store.isDone('G03')) ctx.world.stage?.showOutlines(true);
+      ctx.toggleUV && ctx.world.stage?.setPoemLit(level === 'guided' || !!store.flag('uvOn', false));
       hud.toast(level === 'challenge' ? '引導程度：挑戰' : '引導程度：引導（目標與提示更直接）');
     },
     async watchPrelude(mode = 'standard') {
@@ -138,9 +140,10 @@ function buildWorld() {
   if (worldBuilt) return;
   const room = buildRoom({ scene: engine.scene, controls });
   ctx.world.room = room;
-  ctx.world.automaton = buildAutomaton({ scene: engine.scene, interaction, store, game, controls });
+  ctx.world.uv = buildUV({ scene: engine.scene, camera: engine.camera, controls });
+  ctx.world.automaton = buildAutomaton({ scene: engine.scene, interaction, store, game, controls, camera: engine.camera });
   ctx.world.desk = buildDesk({ scene: engine.scene, interaction, store, game, controls });
-  ctx.world.gallery = buildGallery({ scene: engine.scene, interaction, store, game });
+  ctx.world.gallery = buildGallery({ scene: engine.scene, interaction, store, game, uv: ctx.world.uv });
   ctx.world.sound = buildSoundArchive({ scene: engine.scene, interaction, store, game, controls });
   ctx.world.workbench = buildWorkbench({ scene: engine.scene, interaction, store, game, controls });
   ctx.world.stage = buildStage({ scene: engine.scene, interaction, store, game, controls, room });
@@ -149,13 +152,18 @@ function buildWorld() {
     if (typeof part.update === 'function') engine.onUpdate(part.update);
   }
 
+  // 世界的動靜 → 聲音：燈一盞盞接通、自動機的脖子轉過一格
+  room.onBreaker = (key, pos) => audio.breaker(audio.spot(`work-${key}`, pos));
+  ctx.world.automaton.onTurn = () => audio.ratchet(audio.spot('automaton', ctx.world.automaton.pos));
+
   puzzles = createPuzzles(ctx);
   game.trigger = (id, extra) => puzzles.trigger(id, extra);
   worldBuilt = true;
 
   // 讀檔時把燈光狀態補回來
   if (store.isDone('P01')) room.setLampOn(true);
-  if (store.isDone('P02')) room.revealClock();
+  if (store.isDone('P02')) room.revealClock({ digits: !store.challenge });
+  room.setAct(actOf((id) => store.isDone(id)).n);
   if (store.isDone('P03')) room.setWorkLights(true);
   if (store.isDone('G03')) room.setSpotlight(true);
 }
@@ -225,7 +233,7 @@ async function startGame({ fresh, mode = 'standard', prelude = fresh }) {
 function resumeObjective() {
   const active = store.activeNodes();
   if (!active.length) return '房間安靜下來了';
-  return `${active[0].id}　${active[0].title}`;
+  return `繼續：${active.slice(0, 3).map((n) => n.title).join('、')}`;
 }
 
 // ── 暫停 ─────────────────────────────────────────────────────
@@ -246,8 +254,9 @@ function setPaused(paused) {
   }
 }
 
-// 面板開關時凍結移動與互動
+// 面板開關時凍結移動與互動，鏡頭微微湊近
 panel.onOpenChange((open) => {
+  engine.setLean(open ? 1 : 0);
   controls.enabled = !open;
   interaction.setEnabled(!open);
   if (open && controls.locked) controls.unlockPointer();
@@ -271,6 +280,7 @@ const warnings = {
         if (hud.speaking) hud.toast(line, 5200);
         else hud.say(line, 5200);
         hud.warnTimer();
+        ctx.world.room?.flicker(1);
         gearShift();
         audio.haptic([40, 60, 40]);
       }
@@ -279,8 +289,9 @@ const warnings = {
 };
 
 function updateTension() {
-  if (store.state.limit <= 0) { ambience.setTension(0); return; }
+  if (store.state.limit <= 0) { ctx.world.room?.setAlarm(0); ambience.setTension(0); return; }
   const rem = store.remaining();
+  ctx.world.room?.setAlarm(rem <= 60 ? 1 : rem <= 300 ? 0.6 : 0);
   ambience.setTension(rem <= 60 ? 1 : rem <= 300 ? 0.8 : rem <= 600 ? 0.55 : rem <= 1800 ? 0.25 : 0);
 }
 
@@ -317,28 +328,41 @@ engine.onUpdate((dt) => {
 });
 
 // ── 每幀：倒數與 HUD ──────────────────────────────────────────
+// 耳朵跟著頭轉；腳步聲跟著腳
+const ear = new THREE.Vector3();
+engine.onUpdate(() => {
+  if (!audio.ctx) return;
+  const cp = Math.cos(controls.pitch);
+  ear.set(-Math.sin(controls.yaw) * cp, Math.sin(controls.pitch), -Math.cos(controls.yaw) * cp);
+  audio.setListener(engine.camera.position, ear);
+});
+controls.onStep((running) => { if (playing) audio.footstep(running); });
+
+// 湊近看機關的時候，清場機關也不會等人：面板開著時間照走，只有選單與過場會停
 let tensionAcc = 0;
 engine.onUpdate((dt) => {
-  if (!playing || menu.visible || panel.isOpen || cinema.active) return;
+  if (!playing || menu.visible || cinema.active) return;
   store.tick(dt);
   if (store.state.limit > 0) {
     const rem = store.remaining();
     hud.setTimer(rem);
+    panel.setClock(formatClock(rem), rem <= 600);
     warnings.check(rem);
   } else {
     hud.setTimer(store.state.elapsed, { limitless: true });
+    panel.setClock('');
   }
   tensionAcc += dt;
   if (tensionAcc > 1) { tensionAcc = 0; updateTension(); store.markOpened(); }
 
   // 卡關提醒：太久沒進展，而且確實有一級備忘可以聽了，才讓電話響
-  if (!nudge.shown && !store.state.finished && store.state.elapsed - nudge.last > NUDGE_AFTER
+  if (!nudge.shown && !panel.isOpen && !store.state.finished && store.state.elapsed - nudge.last > NUDGE_AFTER
     && store.activeNodes().some((n) => store.hintWait(n.id) === 0)) {
     nudge.shown = true;
     nudge.last = store.state.elapsed;
     hud.setNudge(true);
     hud.say(SCRIPT.nudge, 5600);
-    audio.phoneRing(1);
+    audio.phoneRing(1, ctx.world.sound ? audio.spot('phone', ctx.world.sound.spots.phone) : null);
   }
 });
 

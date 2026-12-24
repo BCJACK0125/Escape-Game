@@ -122,8 +122,6 @@ const result = await page.evaluate(async () => {
     g('L02', { portrait: 2, cover: 'both' });
   });
   if (!done('L02')) fail.push('L02 未完成');
-  // L02 錯誤路徑
-  store.setFlag('portraitStep', 0);
   step('L03', () => { store.complete('L03'); g('L04'); });
   await wait(100);
   const filterBtn = [...document.querySelectorAll('.panel-actions .btn')].find((b) => /紅濾片/.test(b.textContent));
@@ -164,16 +162,10 @@ const result = await page.evaluate(async () => {
   step('M01', () => g('M01'));
   await wait(100);
   const chip = (name) => [...document.querySelectorAll('.chip')].filter((c) => c.textContent.startsWith(name));
-  chip('兔')[0]?.click();               // 左
-  chip('帽')[0]?.click();
-  chip('帽')[0]?.click();               // 右（重繪後要重新取）
-  const chips2 = [...document.querySelectorAll('.chip')];
-  const hat = chips2.find((c) => c.textContent.startsWith('帽'));
-  if (hat && !/右/.test(hat.textContent)) hat.click();
-  const coin = [...document.querySelectorAll('.chip')].find((c) => c.textContent.startsWith('硬幣'));
-  coin?.click(); 
-  const coinAgain = [...document.querySelectorAll('.chip')].find((c) => c.textContent.startsWith('硬幣'));
-  if (coinAgain && !/右/.test(coinAgain.textContent)) coinAgain.click();
+  // 兔＋硬幣 ＝ 帽＋鴿＋硬幣（每次點擊會重繪，要重新取按鈕）
+  chip('兔')[0]?.click();
+  chip('硬幣')[0]?.click();
+  for (let i = 0; i < 2; i++) { chip('帽')[0]?.click(); chip('鴿')[0]?.click(); chip('硬幣')[1]?.click(); }
   await wait(2600);
   if (!done('M01')) fail.push('M01 天平沒有平衡（測試操作可能不精確）');
   ctx.panel.close();
@@ -190,7 +182,7 @@ const result = await page.evaluate(async () => {
   await wait(400);
   if (!store.hasItem('wand')) fail.push('M03 魔杖沒有組好');
   ctx.panel.close();
-  step('M04', () => { ['N', 'E', 'S', 'W'].forEach((d, i) => g('M04', { dir: d, index: i })); });
+  step('M04', () => { [['N', 0], ['W', 3], ['E', 1], ['S', 2]].forEach(([dir, index]) => g('M04', { dir, index })); });
   if (!done('M04')) fail.push('M04 未完成');
   step('M05', () => g('M05'));
   if (!store.hasSigil('star')) fail.push('沒有拿到星星徽記');
@@ -201,18 +193,25 @@ const result = await page.evaluate(async () => {
   if (!done('G01')) fail.push('G01 未完成');
   step('G02', () => g('G02'));
   await wait(150);
-  [...document.querySelectorAll('.journal-col')][2]
-    ?.querySelectorAll('.journal-token')
-    .forEach((t) => t.click());
+  document.querySelector('.draft[data-draft="c"] .draft-pick')?.click();
   await wait(2400);
   if (!done('G02')) fail.push('G02 未完成');
-  step('G03', () => { g('G03', { prop: 'chair' }); g('G03', { prop: 'umbrella' }); g('G03', { prop: 'mirror' }); });
-  await wait(200);
+  step('G03', () => { ['chair', 'chair', 'chair', 'umbrella', 'mirror', 'mirror'].forEach((prop) => g('G03', { prop })); });
+  await wait(1100);                  // 擺對之後要停 0.7 秒才算
   if (!done('G03')) fail.push(`G03 未完成，state=${JSON.stringify(ctx.world.stage.state)}`);
 
   // G04：把相機放到觀看點並正對 -Z
   const vp = ctx.world.stage.VIEWPOINT;
   ctx.controls.teleport(vp.x, vp.z, Math.PI * 0);   // yaw=0 → 面向 -Z
+  // 前面的機關會把視線帶低，這裡像玩家一樣拖曳把視線放平
+  {
+    const cv = document.getElementById('scene');
+    const drag = (t, type, y, buttons) => t.dispatchEvent(new PointerEvent(type, { button: 0, buttons, pointerId: 91, clientX: 400, clientY: y, bubbles: true }));
+    const dy = ctx.controls.pitch / 0.0026;
+    drag(cv, 'pointerdown', 300, 1);
+    for (let i = 1; i <= 5; i++) drag(window, 'pointermove', 300 + (dy * i) / 5, 1);
+    drag(window, 'pointerup', 300 + dy, 0);
+  }
   await wait(1400);
   if (!done('G04')) fail.push('G04 視角合字沒有判定成功');
 
@@ -237,7 +236,8 @@ const result = await page.evaluate(async () => {
   await wait(22000);
   if (!done('F02')) fail.push('F02 未完成');
   step('F03', () => { g('F03', { rope: 0 }); g('F03', { rope: 1 }); });
-  await wait(9000);
+  await wait(1000);
+  for (let i = 0; i < 60 && !store.state.ending; i++) await wait(300);
   if (!done('F03')) fail.push('F03 未完成');
 
   const anamorphic = ctx.world.stage.strokes.length;

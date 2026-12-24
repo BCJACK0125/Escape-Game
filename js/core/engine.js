@@ -37,6 +37,8 @@ export function createEngine(canvas) {
   let fpsFrames = 0;
   let fps = 60;
   let degraded = false;
+  const BASE_FOV = camera.fov;
+  let fovTarget = BASE_FOV; // 湊近看機關時稍微收窄，像真的俯身過去
   let suspended = false;    // 全螢幕過場播放時暫停 3D 繪製，把效能留給影片
 
   function resize() {
@@ -73,6 +75,10 @@ export function createEngine(canvas) {
     if (suspended) return;
     frame++;
     watchPerformance(dt);
+    if (Math.abs(camera.fov - fovTarget) > 0.02) {
+      camera.fov += (fovTarget - camera.fov) * (1 - Math.exp(-7 * dt));
+      camera.updateProjectionMatrix();
+    }
     for (const fn of updaters) {
       try { fn(dt, clock.elapsedTime); } catch (err) { console.error('[update]', err); }
     }
@@ -94,6 +100,8 @@ export function createEngine(canvas) {
       loop();
     },
     stop() { running = false; },
+    /** 鏡頭推近（0 = 平常，1 = 湊到眼前） */
+    setLean(k) { fovTarget = BASE_FOV - 12 * k; },
     /** 暫停／恢復繪製（迴圈仍在，恢復時不會有一大段 dt） */
     setSuspended(v) { suspended = !!v; },
     get suspended() { return suspended; },

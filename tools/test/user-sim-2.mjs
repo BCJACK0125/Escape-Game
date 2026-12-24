@@ -1,10 +1,12 @@
 // 玩家視角模擬 · 第二段：聲音線（S01–S05）與物理線（M01–M05）
 // 序幕的部分用「測試前置」直接補上，之後全程只用玩家動作。
-// 用法：node tools/test/user-sim-2.mjs
+// 用法：node tools/test/user-sim-2.mjs [sound|physics]
+// 兩條線互不相依；不給參數就依序全跑，分開給參數可以同時跑、省一半時間。
 import { withPage, report } from './harness.mjs';
 
-const ok = await withPage(8862, async (page, errors) => {
-  const result = await page.evaluate(async () => {
+const part = ['sound', 'physics'].includes(process.argv[2]) ? process.argv[2] : 'all';
+const ok = await withPage({ all: 8862, sound: 8872, physics: 8873 }[part], async (page, errors) => {
+  const result = await page.evaluate(async (part) => {
     const sim = await (await import('/tools/test/sim-lib.js')).createSim();
     const { store, ctx, step, note, wait, goAndTap, domClick, sortList, waitFor } = sim;
 
@@ -19,8 +21,10 @@ const ok = await withPage(8862, async (page, errors) => {
     await wait(300);
     step('前置：序幕已完成、三面牆亮燈', store.isDone('P03') && ctx.world.room.workLights.S.intensity > 0);
 
+    let r;
+    if (part !== 'physics') {
     // ── S01 票根電話 ──
-    let r = await goAndTap('ticket-stubs', 1, ['phone']);   // 票根就放在電話旁，兩者都通往 S01
+    r = await goAndTap('ticket-stubs', 1, ['phone']);   // 票根就放在電話旁，兩者都通往 S01
     step('走到東牆拿起票根', r.ok && ctx.panel.id === 'S01', `準心對到 ${r.hovered}`);
     // 錯誤順序先試一次
     domClick('.panel-actions .btn', (b) => /照這個順序/.test(b.textContent));
@@ -93,6 +97,10 @@ const ok = await withPage(8862, async (page, errors) => {
     r = await goAndTap('moon-sigil');
     step('取走月亮徽記', store.hasSigil('moon'), `準心對到 ${r.hovered}`);
 
+    }
+
+    if (part === 'sound') return { steps: sim.steps, log: sim.log, done: store.progress().done, sigils: Object.keys(store.state.sigils) };
+
     // ── M01 天平 ──
     r = await goAndTap('rehearsal-sheet');
     step('讀牆上的排練單', store.hasClue('balance-sheet'), `準心對到 ${r.hovered}`);
@@ -106,8 +114,11 @@ const ok = await withPage(8862, async (page, errors) => {
     chip('兔', 1);
     await wait(100);
     chip('帽', 2);
-    await wait(100);
-    chip('硬幣', 2);
+    chip('鴿', 2);
+    await wait(2700);
+    step('天平平了但還有道具沒上台，鎖扣不開', !store.isDone('M01'), document.querySelector('.panel-status')?.textContent || '');
+    chip('硬幣', 1);
+    for (let i = 0; i < 2; i++) [...document.querySelectorAll('.chip')].filter((c) => c.textContent.startsWith('硬幣'))[1]?.click();
     await wait(2700);
     step('讓天平平衡兩秒（M01）', store.isDone('M01') && store.hasItem('case-key'),
       document.querySelector('.balance-readout')?.textContent || '');
@@ -177,27 +188,27 @@ const ok = await withPage(8862, async (page, errors) => {
     }
     await wait(2300);
     step('轉到木紋接成一條線（M03）', store.hasItem('wand'),
-      store.hasClue('wand-directions') ? '已讀出北東南西' : '沒有讀出方向');
+      store.hasClue('wand-directions') ? '已讀出北西東南' : '沒有讀出方向');
     if (ctx.panel.isOpen) ctx.panel.close();
 
     // ── M04 感測牆 ──
     r = await goAndTap('constellation-1');           // 第一個應為北，故意先碰東
     step('方位順序錯會清除', (store.flag('wandSeq') || []).length === 0, `準心對到 ${r.hovered}`);
-    for (const id of ['constellation-0', 'constellation-1', 'constellation-2', 'constellation-3']) {
+    for (const id of ['constellation-0', 'constellation-3', 'constellation-1', 'constellation-2']) {
       r = await goAndTap(id);
       if (!r.ok) note(`${id} 準心對到 ${r.hovered}`);
     }
-    step('依北東南西碰觸四個節點（M04）', store.isDone('M04'));
+    step('依北西東南碰觸四個節點（M04）', store.isDone('M04'));
 
     // ── M05 星之核心 ──
     r = await goAndTap('automaton-side');
     step('把魔杖放進自動機側腹（M05）', store.hasSigil('star'), `準心對到 ${r.hovered}`);
 
     return { steps: sim.steps, log: sim.log, done: store.progress().done, sigils: Object.keys(store.state.sigils) };
-  });
+  }, part);
 
   console.log(`\n第二段完成節點：${result.done} / 26　徽記：${result.sigils.join('、') || '無'}`);
   if (result.log.length) console.log('過程備註：\n  ' + result.log.join('\n  '));
-  return report('玩家視角模擬 · 聲音線與物理線', result.steps, errors);
+  return report(`玩家視角模擬 · ${{ all: '聲音線與物理線', sound: '聲音線', physics: '物理線' }[part]}`, result.steps, errors);
 });
 process.exit(ok ? 0 : 1);

@@ -20,7 +20,7 @@ export const PLAYER = {
   lockLookSpeed: 0.0021, // 鎖定滑鼠時的靈敏度
   pitchLimit: 1.35,
   bobAmount: 0.022,
-  bobSpeed: 9.5,
+  bobSpeed: 7,             // 每公尺累積的相位；2π 為一步（約 0.9 m）
   spawn: { x: -1.0, z: 3.3, yaw: 1.47 }  // 站在幕前，面向西南角的長桌（桌燈是開場唯一亮源）
 };
 
@@ -36,7 +36,9 @@ export const TIME_MODES = {
   rehearsal: 0
 };
 
-// 謎題答案 —— 與實體版執行計畫完全一致
+// 謎題答案。改數值時，記得一併檢查對應的線索：
+//   drawerCode ← 節目單（子夜 12:00 ＋ 開場白 3 分 ＋ 12 幕 × 16 分 ＝ 03:15）
+//   wandDirections ← 魔杖圖案（js/ui/art.js 會依這裡重畫箭頭）
 export const ANSWERS = {
   drawerCode: '0315',              // P02 影子時鐘 03:15
   clockTarget: { hour: 3, minute: 15 },
@@ -45,7 +47,7 @@ export const ANSWERS = {
   phoneNumber: '4172',             // S01 票根依日期排序後的座位號
   bellSequence: [4, 2, 5, 1, 3],   // S02 → S03 五條鐘繩
   silenceSeconds: 8,               // S04
-  wandDirections: ['N', 'E', 'S', 'W'], // M03 → M04
+  wandDirections: ['N', 'W', 'E', 'S'], // M03 → M04（杖身的箭頭 ↑ ← → ↓）
   restore: { chair: 'left', umbrella: 'open', mirror: 'tilt' }, // G02 → G03
   perspectiveDigits: '25143',      // G04
   footsteps: [2, 5, 1, 4, 3],      // G05
@@ -59,9 +61,15 @@ export const GUIDE_DEFAULT = { standard: 'challenge', friendly: 'guided', rehear
 
 // 提示解鎖時間（秒）：從該節點「可以開始做」起算，第 1／2／3 級各自的門檻
 export const HINT_DELAYS = {
-  challenge: [120, 300, 480],
+  challenge: [90, 240, 420],
   guided: [0, 0, 0]
 };
+
+/** 三面鏡架（由光束先後）在星圖上的記號 */
+export const MIRROR_MARKS = ['●', '■', '▲'];
+
+/** 魔杖刻痕：方位 → 箭頭（面對感測牆時的上下左右） */
+export const DIR_ARROW = { N: '↑', E: '→', S: '↓', W: '←' };
 
 export const SIGILS = {
   star: { id: 'star', name: '星星徽記', digit: 2, color: 0x9fb7d8, line: 'M' },

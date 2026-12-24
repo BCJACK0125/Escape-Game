@@ -4,6 +4,7 @@
 import { el, wait } from '../core/util.js';
 import { panel } from '../ui/panel.js';
 import { keypad } from '../ui/widgets.js';
+import { artCanvas } from '../ui/art.js';
 import { ANSWERS } from '../config.js';
 import { SCRIPT } from '../state/nodes.js';
 
@@ -25,7 +26,7 @@ export function registerPrologue(ctx, reg) {
     let picked = [];
     panel.open({
       id: 'P01',
-      kicker: '序幕 · P01',
+      kicker: '序幕',
       title: '邀請函',
       subtitle: '每一行的第一個字，墨色都比其他字深一點。',
       render(body, api) {
@@ -86,7 +87,7 @@ export function registerPrologue(ctx, reg) {
     store.addClue('letter');
     panel.open({
       id: 'P01',
-      kicker: '序幕 · P01',
+      kicker: '長桌上',
       title: '邀請函',
       subtitle: '林默的親筆信。紙很舊，墨色深淺不一。',
       render(body) {
@@ -101,6 +102,20 @@ export function registerPrologue(ctx, reg) {
       }
     });
   }
+
+  // ── 節目單：第十三幕幾點開演？時刻表上那一格是空的 ───────────
+  reg('playbill', () => {
+    store.addClue('playbill');
+    panel.open({
+      id: 'playbill',
+      kicker: '長桌上',
+      title: '告別公演節目單',
+      subtitle: '最後一格沒有印時間，底下有人用紅墨水添了兩行字。',
+      render(body) {
+        body.append(artCanvas('programme'));
+      }
+    });
+  });
 
   // 舞台燈繩：P01 的答案（挑戰模式）／回饋（引導模式），也是 P02 的開關
   interaction.add(world.room.pullCord, {
@@ -128,24 +143,19 @@ export function registerPrologue(ctx, reg) {
   reg('P01-cord', () => {
     if (!store.isDone('P01')) {
       if (!store.challenge) { hud.toast('桌上那封信還沒讀完'); return; }
-      if (!store.flag('letterRead', false)) {
-        audio.softClick();
-        hud.say('繩子很緊，上面好像卡著什麼。也許該先弄清楚它是做什麼用的。', 3800);
-        return;
-      }
-      // 讀過信、自己想通了：拉繩就是解答
-      store.addClue('invitation');
+      // 拉繩就是解答。沒讀信就摸黑找到繩子的人，也該得到一盞燈
+      if (store.flag('letterRead', false)) store.addClue('invitation');
       store.complete('P01');
     }
     const on = !world.room.lampOn;
     world.room.setLampOn(on);
     world.room.setCordHint(false);
-    audio.latch();
+    audio.latch(audio.spot('lamp', world.room.shadePos));
     if (on) {
       hud.flash('ok');
       if (!store.isDone('P02')) {
-        hud.setObjective(store.pick('燈亮了，牆上的鐘面多了兩道影子', '轉動燈罩，讓影子指向 03:15'));
-        hud.say('燈亮了。牆上的鐘面沒有指針，只有兩道影子。', 4200);
+        hud.setObjective(store.pick('那面鐘在等一個時刻', '第十三幕幾點開演？算出來，再轉燈罩讓影子指向它'));
+        hud.say('燈亮了。牆上的鐘沒有指針，只有兩道影子。鐘面上刻著：「第十三幕　開演」。', 5200);
       }
     }
   });
@@ -153,6 +163,7 @@ export function registerPrologue(ctx, reg) {
   // ── P02 影子時鐘 ──────────────────────────────────────────
   let adjusting = false;
   let holdTime = 0;
+  let lastNotch = null;
 
   interaction.add(world.room.shade, {
     id: 'lamp-shade',
@@ -174,9 +185,12 @@ export function registerPrologue(ctx, reg) {
     controls.enabled = false;
     interaction.setEnabled(false);
     document.body.classList.add('mode-adjust');
+    // 站到燈罩側邊：鐘面和燈罩同時在視野裡，看得到自己轉出來的影子
+    const [cx, cy, cz] = world.room.clockPos;
+    controls.glideTo([cx - 0.25, cy + 0.05, cz], { dur: 1, hold: 0, move: [-1.15, -1.45] });
     const touchMode = document.documentElement.classList.contains('touch-mode');
     hud.say(touchMode
-      ? '在畫面上左右拖曳轉動燈罩，或按住下方的 ◀ ▶ 微調。'
+      ? '在畫面上左右拖曳轉動燈罩，或按住 ◀ ▶ 微調。'
       : '左右拖曳滑鼠轉動燈罩（A／D 微調、按住 Shift 快轉），按 Esc 離開。', 5200);
     hud.setModeBar([
       { id: 'ccw', label: '◀', sub: 'A', onHold: () => world.room.nudgeShade(-0.015) },
@@ -248,19 +262,26 @@ export function registerPrologue(ctx, reg) {
     const diff = Math.abs(t.hoursFloat - (target.hour + target.minute / 60));
     const wrapped = Math.min(diff, 12 - diff);
     const near = Math.max(0, 1 - wrapped / 0.8);
-    hud.showMeter('影子時鐘', near, `${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`);
+    const reading = `${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`;
+    // 挑戰模式只給讀數，不給「越來越近」的提示條：時刻要自己算
+    hud.showMeter(store.pick('影子指著', '影子時鐘'), store.challenge ? null : near, reading);
+    const notch = Math.floor(t.hoursFloat * 12);      // 每五分鐘一格
+    if (lastNotch !== null && notch !== lastNotch) audio.ratchet(audio.spot('lamp', world.room.shadePos));
+    lastNotch = notch;
 
     if (wrapped < 0.05) {    // 約 ±3 分鐘，鍵盤與滑鼠都對得進來
       holdTime += dt;
-      if (holdTime > 0.6) {
-        world.room.revealClock();
+      if (holdTime > (store.challenge ? 1 : 0.6)) {
+        world.room.revealClock({ digits: !store.challenge });
+        world.desk.setKeypadPower(true);
         world.room.setShadeAngle(((target.hour + target.minute / 60) / 12) * Math.PI * 2);
         audio.success();
         hud.flash('ok');
         store.addClue('drawer-code');
         store.complete('P02');
-        hud.say('鐘面浮出四個數字：0 3 1 5。', 4200);
-        hud.setObjective(store.pick('鐘面浮出了四個數字', '用 0315 打開桌下的工具抽屜'));
+        hud.say(store.pick('鐘停在這一刻。長桌那邊，有什麼東西通了電。', '鐘面浮出四個數字：0 3 1 5。'), 4600);
+        hud.setObjective(store.pick('長桌那邊有東西通了電', '用 0315 打開桌下的工具抽屜'));
+        setTimeout(() => audio.latch(audio.spot('desk', [-2.9, 0.65, 2.7])), 700);
         exitAdjust();
       }
     } else {
@@ -276,12 +297,13 @@ export function registerPrologue(ctx, reg) {
     }
     panel.open({
       id: 'P03',
-      kicker: '序幕 · P03',
+      kicker: '長桌下',
       title: '工具抽屜',
-      subtitle: '四位數字鎖。抽屜側面寫著「排練時間」。',
+      subtitle: '四位數字，中間夾著一個冒號。冷光一閃一閃的。',
       render(body, api) {
         const pad = keypad({
           length: 4,
+          separator: 2,
           hint: store.pick('', '鐘面上的時間就是密碼。'),
           onSubmit(value, actions) {
             if (value === ANSWERS.drawerCode) {
@@ -302,10 +324,12 @@ export function registerPrologue(ctx, reg) {
       audio.drawer();
       ['uv-lamp', 'red-filter', 'baton', 'half-photo'].forEach((id) => store.addItem(id));
       store.complete('P03');
-      world.room.setWorkLights(true);
       setTimeout(async () => {
         panel.close();
         hud.flash('ok');
+        // 光、聲、物依序接通：玩家先看到三面牆亮起來，字卡才進場
+        world.room.setWorkLights(true, { staged: true });
+        await controls.glideTo([0.6, 1.5, -2.2], { dur: 1.1, hold: 1.5 });
         await ctx.cinema.interlude({
           kicker: '第 一 幕',
           title: '三種真相',

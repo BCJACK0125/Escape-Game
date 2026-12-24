@@ -275,7 +275,7 @@ export async function createSim() {
   async function settle(ms = 20000) {
     const t0 = performance.now();
     while (performance.now() - t0 < ms) {
-      if (!ctx.cinema?.active && !(window.__act13.pendingMemories > 0)) return;
+      if (!ctx.cinema?.active && !ctx.controls.gliding && !(window.__act13.pendingMemories > 0)) return;
       await wait(150);
     }
   }

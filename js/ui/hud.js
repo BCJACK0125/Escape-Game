@@ -4,6 +4,7 @@
 import { el, formatClock, wait } from '../core/util.js';
 import { SIGILS } from '../config.js';
 import { store } from '../state/store.js';
+import { actOf } from '../state/nodes.js';
 
 export function createHUD({ onJournal, onHint, onMenu }) {
   const timerValue = el('span.hud-timer-value', { text: '60:00' });
@@ -11,7 +12,8 @@ export function createHUD({ onJournal, onHint, onMenu }) {
   const timer = el('div.hud-timer', {}, [timerNote, timerValue]);
 
   const sigilEls = {};
-  const sigilRow = el('div.hud-sigils', {}, Object.values(SIGILS).map((s) => {
+  // 排列順序刻意和自動機胸前的槽一致（日、月、星），不要剛好排成終幕的答案
+  const sigilRow = el('div.hud-sigils', {}, ['sun', 'moon', 'star'].map((k) => SIGILS[k]).map((s) => {
     const node = el('div.hud-sigil', { dataset: { kind: s.id }, title: s.name }, [
       el('span.hud-sigil-mark', { text: { sun: '☀', moon: '☾', star: '✦' }[s.id] }),
       el('span.hud-sigil-digit', { text: '—' })
@@ -88,8 +90,8 @@ export function createHUD({ onJournal, onHint, onMenu }) {
     setObjective(text) { objective.textContent = text || ''; },
 
     refreshProgress() {
-      const p = store.progress();
-      progress.textContent = `節點 ${p.done} / ${p.total}　提示 ${store.hintsUsed()}`;
+      const used = store.hintsUsed();
+      progress.textContent = `${actOf((id) => store.isDone(id)).name}${used ? `　備忘 ${used}` : ''}`;
     },
 
     refreshSigils() {
@@ -169,8 +171,16 @@ export function createHUD({ onJournal, onHint, onMenu }) {
     },
 
     /** 進度環／條：靜默感測與視角合字的即時回饋 */
+    /** value 給 null：只顯示讀數，不顯示進度條 */
     showMeter(label, value = 0, text = '') {
       meter.hidden = false;
+      meter.classList.toggle('is-readout', value === null);
+      if (value === null) {
+        meterLabel.textContent = label;
+        meterValue.textContent = text;
+        meter.classList.remove('is-full');
+        return;
+      }
       meterLabel.textContent = label;
       meterValue.textContent = text || `${Math.round(value * 100)}%`;
       meterFill.style.width = `${Math.max(0, Math.min(1, value)) * 100}%`;

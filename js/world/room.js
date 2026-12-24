@@ -3,8 +3,15 @@
 
 import THREE from '../core/three.js';
 import { ROOM } from '../config.js';
-import { M, floorTexture, plasterTexture, clockFaceTexture, labelTexture } from './materials.js';
-import { deg, damp } from '../core/util.js';
+import {
+  M, floorTexture, plasterTexture, clockFaceTexture, labelTexture, auditoriumTexture, rugTexture
+} from './materials.js';
+import { deg, damp, prefersReducedMotion } from '../core/util.js';
+
+// 燈光的「滿檔」亮度。所有暗場、閃爍、分段點亮都從這裡乘上係數
+const LAMP = 34;
+const WORK = { L: 26, S: 22, M: 22 };
+const WASH = 9;
 
 export function buildRoom({ scene, controls }) {
   const group = new THREE.Group();
@@ -66,19 +73,125 @@ export function buildRoom({ scene, controls }) {
     group.add(b);
   }
 
-  // ── 南牆：絨布幕 ───────────────────────────────────────────
-  const curtain = new THREE.Group();
-  const curtainMat = M.velvet();
-  for (let i = 0; i < 14; i++) {
-    const panelW = W / 14;
-    const fold = new THREE.Mesh(
-      new THREE.CylinderGeometry(panelW * 0.52, panelW * 0.52, H - 0.1, 8, 1, false, 0, Math.PI),
-      curtainMat
-    );
-    fold.rotation.y = Math.PI;
-    fold.position.set(-halfW + panelW * (i + 0.5), (H - 0.1) / 2, halfD - 0.16);
-    curtain.add(fold);
+  // 護牆板與腰線：北、東、西三面（南面是布幕）
+  const dadoMat = M.wood({ color: 0x7d6042 });
+  const railMat = M.wood({ color: 0x8f6d49 });
+  const dado = (len, x, z, along) => {
+    const add = (sx, sy, sz, px, py, pz, mat) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+      m.position.set(px, py, pz);
+      group.add(m);
+    };
+    const flat = along === 'x';
+    add(flat ? len : 0.02, 0.86, flat ? 0.02 : len, x, 0.5, z, dadoMat);
+    add(flat ? len : 0.045, 0.05, flat ? 0.045 : len, x, 0.95, z, railMat);
+    const n = Math.round(len / 0.8);
+    for (let i = 0; i <= n; i++) {
+      const p = -len / 2 + (len / n) * i;
+      add(flat ? 0.07 : 0.034, 0.74, flat ? 0.034 : 0.07, flat ? x + p : x, 0.57, flat ? z : z + p, railMat);
+    }
+  };
+  dado(W, 0, -halfD + 0.01, 'x');
+  dado(D, -halfW + 0.01, 0, 'z');
+  dado(D, halfW - 0.01, 0, 'z');
+
+  // 天花板的橫樑
+  const beamMat = M.wood({ color: 0x5c452e });
+  for (const x of [-3.5, -1.35, 1.35, 3.5]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, D), beamMat);
+    b.position.set(x, H - 0.1, 0);
+    group.add(b);
   }
+
+  // 自動機腳下的圓毯
+  const rug = new THREE.Mesh(
+    new THREE.CircleGeometry(1.7, 48),
+    new THREE.MeshStandardMaterial({ map: rugTexture(), color: 0xe0d6cc, roughness: 1, emissive: 0x100a0a, emissiveIntensity: 1 })
+  );
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.set(0, 0.006, -1.2);
+  rug.receiveShadow = true;
+  group.add(rug);
+
+  // 戲箱：貼著南牆，還沒寄出去
+  const trunk = new THREE.Group();
+  trunk.position.set(4.0, 0, 3.22);
+  const box3 = (sx, sy, sz, x, y, z, mat) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+    m.position.set(x, y, z);
+    trunk.add(m);
+    return m;
+  };
+  box3(1.0, 0.46, 0.52, 0, 0.23, 0, M.wood({ color: 0x7a5a3c })).castShadow = true;
+  box3(1.03, 0.1, 0.55, 0, 0.5, 0, M.wood({ color: 0x8a6846 }));
+  for (const x of [-0.38, 0.38]) box3(0.06, 0.58, 0.57, x, 0.28, 0, M.brass());
+  box3(0.12, 0.1, 0.03, 0, 0.42, -0.28, M.brass());
+  const trunkLabel = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.5, 0.12),
+    new THREE.MeshStandardMaterial({ map: labelTexture('林默　長明大戲院', { w: 512, h: 122, size: 46, bg: '#cdbc92', color: '#2b1d10' }), roughness: 0.9 })
+  );
+  trunkLabel.position.set(0, 0.2, -0.265);
+  trunkLabel.rotation.y = Math.PI;
+  trunk.add(trunkLabel);
+  group.add(trunk);
+  controls.addBoxCollider(4.0, 3.22, 1.1, 0.6);
+
+  // 衣帽架：黑暗裡看起來像站著一個人
+  const stand = new THREE.Group();
+  stand.position.set(-5.45, 0, 3.4);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 1.78, 10), M.wood({ color: 0x6a4c30 }));
+  pole.position.y = 0.89;
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.05, 16), M.wood({ color: 0x6a4c30 }));
+  foot.position.y = 0.025;
+  const coatMat = new THREE.MeshStandardMaterial({ color: 0x2c2731, roughness: 1, emissive: 0x08070a, emissiveIntensity: 1 });
+  const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.27, 1.02, 14), coatMat);
+  coat.position.y = 0.98;
+  coat.scale.z = 0.66;
+  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), coatMat);
+  shoulders.position.y = 1.47;
+  shoulders.scale.set(1.15, 0.45, 0.66);
+  const topHat = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.105, 0.2, 18), coatMat);
+  topHat.position.y = 1.86;
+  const topBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.012, 20), coatMat);
+  topBrim.position.y = 1.76;
+  stand.add(pole, foot, coat, shoulders, topHat, topBrim);
+  stand.rotation.y = deg(135);
+  group.add(stand);
+  controls.addBoxCollider(-5.45, 3.4, 0.5, 0.5);
+
+  // ── 南牆：左右對開的絨布幕，後面是真的觀眾席 ─────────────────
+  const auditorium = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, H),
+    new THREE.MeshBasicMaterial({ map: auditoriumTexture(), color: 0x8f8f8f })   // 台下沒開燈，只有門縫的光
+  );
+  auditorium.position.set(0, H / 2, halfD - 0.02);
+  auditorium.rotation.y = Math.PI;
+  auditorium.visible = false;            // 幕拉開才需要畫
+  group.add(auditorium);
+
+  const curtain = new THREE.Group();
+  const curtainMat = M.velvet({ side: THREE.DoubleSide });
+  const FOLDS = 13;                      // 每半幅的褶數
+  const halves = [-1, 1].map((side) => {
+    const half = new THREE.Group();
+    half.position.set(side * halfW, 0, halfD - 0.17);   // 以外側為軸，拉開時往兩邊收
+    const geo = new THREE.PlaneGeometry(W / 2 + 0.06, H - 0.08, FOLDS * 10, 1);
+    const pos = geo.attributes.position;
+    if (pos) {                           // 一整片連續起伏的布，沒有接縫
+      for (let i = 0; i < pos.count; i++) {
+        const u = (pos.getX(i) / (W / 2) + 0.5) * FOLDS * Math.PI * 2;
+        const sway = pos.getY(i) < 0 ? 1.18 : 0.86;     // 下襬散、上緣收
+        pos.setZ(i, (Math.sin(u) * 0.085 + Math.sin(u * 2.3 + 1.1) * 0.018) * sway);
+      }
+      geo.computeVertexNormals();
+    }
+    const cloth = new THREE.Mesh(geo, curtainMat);
+    cloth.position.set(-side * (W / 4 - 0.02), (H - 0.08) / 2, 0);
+    cloth.receiveShadow = true;
+    half.add(cloth);
+    curtain.add(half);
+    return half;
+  });
   const pelmet = new THREE.Mesh(new THREE.BoxGeometry(W, 0.42, 0.34), curtainMat);
   pelmet.position.set(0, H - 0.22, halfD - 0.2);
   curtain.add(pelmet);
@@ -272,6 +385,15 @@ export function buildRoom({ scene, controls }) {
   // 把房間北半部從中間切斷。
 
   // ── 對外狀態 ──────────────────────────────────────────────
+  let flickerT = 0;         // 燈光閃動剩餘時間
+  let hush = 1;             // 靜默時全場收暗（1 = 正常）
+  let hushWant = 1;
+  let mood = { work: 1, wash: 1 };   // 每一幕的光線氣氛
+  let moodNow = { work: 1, wash: 1 };
+  let alarm = 0;            // 最後五分鐘：幕布透出紅光
+  let curtainOpen = 0;
+  let curtainWant = 0;
+  const work = { L: null, S: null, M: null };   // 每盞工作燈：null = 關，否則 { level, delay }
   let lampOn = false;
   let cordHint = false;
   let shadeAngle = deg(0);
@@ -280,6 +402,20 @@ export function buildRoom({ scene, controls }) {
   const api = {
     group, floor, northWall, clockGroup, curtain, spot, lampLight, workLights, shade,
     pullCord, lamp,
+    /** 工作燈逐盞接通時呼叫：onBreaker('L' | 'S' | 'M', 位置) */
+    onBreaker: null,
+    clockPos: [0, 2.15, -halfD + 0.1],
+    shadePos: [0, H - 1.3, -2.35],
+    get curtainOpen() { return curtainOpen; },
+
+    /** 燈閃兩下（時間警告、機關咬合）。減少動態效果時不閃 */
+    flicker(seconds = 0.9) { if (!prefersReducedMotion()) flickerT = seconds; },
+    /** 全場收暗，只留一點光（聆聽、過場） */
+    setHush(on) { hushWant = on ? 0.3 : 1; },
+    /** 第二幕光線收向中央，第三幕幕布亮起來 */
+    setAct(n) { mood = [{ work: 1, wash: 1 }, { work: 1, wash: 1 }, { work: 0.62, wash: 1.25 }, { work: 0.5, wash: 1.9 }][n] || mood; },
+    setAlarm(k) { alarm = k; },
+    openCurtain() { curtainWant = 1; auditorium.visible = true; },
     get lampOn() { return lampOn; },
     get shadeAngle() { return shadeAngle; },
 
@@ -295,7 +431,7 @@ export function buildRoom({ scene, controls }) {
 
     setLampOn(on) {
       lampOn = on;
-      lampLight.intensity = on ? 34 : 0;
+      lampLight.intensity = on ? LAMP : 0;
       bulb.material.emissiveIntensity = on ? 2.4 : 0;
       shadeBody.material.emissive.setHex(on ? 0x140d05 : 0x000000);
       hourHand.visible = on;
@@ -314,17 +450,21 @@ export function buildRoom({ scene, controls }) {
       return { hour: hour === 0 ? 12 : hour, minute, hoursFloat };
     },
 
-    revealClock() {
-      clockFace.material.map = clockFaceTexture(true);
+    /** 對上時刻：鐘面整個亮起。引導模式（digits）才直接浮出四個數字 */
+    revealClock({ digits = true } = {}) {
+      clockFace.material.map = clockFaceTexture(true, digits);
       clockFace.material.emissive.setHex(0x3a2c10);
       clockFace.material.emissiveIntensity = 1.5;
       clockFace.material.needsUpdate = true;
     },
 
-    setWorkLights(on) {
-      workLights.L.intensity = on ? 26 : 0;
-      workLights.S.intensity = on ? 22 : 0;
-      workLights.M.intensity = on ? 22 : 0;
+    /** staged：一盞一盞接通（光 → 聲 → 物），每一盞都有開關聲 */
+    setWorkLights(on, { staged = false } = {}) {
+      Object.keys(workLights).forEach((k, i) => {
+        work[k] = on ? { level: staged ? 0 : 1, delay: staged ? 0.35 + i * 0.75 : 0 } : null;
+        // 起始就給一點點光（燈絲預熱），也讓「燈已經開了」的判斷立刻成立
+        workLights[k].intensity = on ? (staged ? 0.4 : WORK[k]) : 0;
+      });
       hemi.intensity = on ? 1.55 : 1.15;
     },
 
@@ -338,8 +478,35 @@ export function buildRoom({ scene, controls }) {
       // 影子跟著燈罩轉：時針＝燈罩角度，分針＝12 倍（真實鐘面比例）
       hourHand.rotation.z = -shadeAngle;
       minuteHand.rotation.z = -shadeAngle * 12;
-      if (lampOn) {
-        lampLight.intensity = 34 + Math.sin(elapsed * 7.3) * 1.1;
+      // 光線的共同係數：閃爍 × 靜默 × 這一幕的氣氛
+      let dim = 1;
+      if (flickerT > 0) {
+        flickerT -= dt;
+        dim = Math.sin(flickerT * 15) > 0.35 ? 0.22 : 1;    // 每秒約兩次，避開光敏頻率
+      }
+      hush = damp(hush, hushWant, 2.2, dt);
+      moodNow.work = damp(moodNow.work, mood.work, 0.8, dt);
+      moodNow.wash = damp(moodNow.wash, mood.wash, 0.8, dt);
+      if (lampOn) lampLight.intensity = (LAMP + Math.sin(elapsed * 7.3) * 1.1) * dim * hush;
+      for (const k of Object.keys(work)) {
+        const w = work[k];
+        if (!w) continue;
+        if (w.delay > 0) {
+          w.delay -= dt;
+          if (w.delay <= 0) api.onBreaker?.(k, [workLights[k].position.x, 1.6, workLights[k].position.z]);
+          continue;
+        }
+        w.level = damp(w.level, 1, 7, dt);
+        workLights[k].intensity = Math.max(0.4, WORK[k] * w.level * dim * hush * moodNow.work);
+      }
+      const beat = alarm > 0 ? 0.55 + 0.45 * Math.sin(elapsed * 2.4) : 0;
+      curtainWash.intensity = WASH * moodNow.wash * dim * (0.4 + hush * 0.6) * (1 + alarm * beat * 1.4);
+
+      // 幕：往兩側收成密密的褶
+      if (curtainOpen !== curtainWant) {
+        curtainOpen = damp(curtainOpen, curtainWant, 1.1, dt);
+        if (Math.abs(curtainOpen - curtainWant) < 0.002) curtainOpen = curtainWant;
+        halves.forEach((h) => { h.scale.x = 1 - curtainOpen * 0.8; });
       }
       if (cordHint) {
         const pulse = 1.3 + Math.sin(elapsed * 2.1) * 0.9;

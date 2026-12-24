@@ -133,6 +133,62 @@ const ok = await withPage(8781, async (page, errors) => {
     const tags = ctx.world.stage.outlineTags;
     add('地上的輪廓沒有「椅 · 左」之類的字', tags.length === 3 && tags.every((t) => !t.visible));
 
+    // ── 時間在近景裡照樣走 ──
+    g('playbill');
+    await wait(100);
+    const t0 = store.state.elapsed;
+    await wait(1300);
+    add('打開面板時計時照走', store.state.elapsed > t0 + 0.6, `+${(store.state.elapsed - t0).toFixed(1)} 秒`);
+    add('面板角落有一個小鐘', /\d+:\d\d/.test(document.querySelector('.panel-clock')?.textContent || ''));
+    add('節目單有圖、也記進線索本', !!document.querySelector('#panel-root canvas') && store.hasClue('playbill'));
+    ctx.panel.close();
+    await wait(100);
+
+    // ── 天平：不給數字，五樣都要上台 ──
+    store.state.done.M01 = undefined; delete store.state.done.M01;
+    g('M01');
+    await wait(100);
+    const chip = (name, n = 0) => [...document.querySelectorAll('.chip')].filter((c) => c.textContent.startsWith(name))[n]?.click();
+    chip('兔'); chip('帽'); chip('帽'); chip('鴿'); chip('鴿');
+    await wait(100);
+    add('天平只看得到哪邊沉，不給數字', !/\d/.test(document.querySelector('.balance-readout')?.textContent || ''));
+    add('平了但沒用完會說明', /還有道具沒上台/.test(document.querySelector('.panel-status')?.textContent || ''));
+    ctx.panel.close();
+    store.complete('M01');
+
+    // ── G02：三份稿子都像真的，要自己想到半張照片 ──
+    ['L05', 'S03', 'S04', 'S05', 'M04', 'M05', 'G01'].forEach((id) => store.complete(id));
+    g('G02');
+    await wait(150);
+    const pickDraft = (id) => document.querySelector(`.draft[data-draft="${id}"] .draft-pick`)?.click();
+    pickDraft('c');
+    add('沒拿出照片就選，不算數', !store.isDone('G02') && /對照/.test(document.querySelector('.panel-status')?.textContent || ''));
+    tray().find((c) => c.dataset.item === 'half-photo')?.click();
+    await wait(80);
+    pickDraft('b');
+    add('和照片對不上的稿子會被退回', !store.isDone('G02'));
+    pickDraft('c');
+    add('對照照片選對就完成 G02', store.isDone('G02'));
+    await wait(2600);
+
+    // ── F01：詩句的空格要用紫光照 ──
+    ['G03', 'G04', 'G05'].forEach((id) => store.complete(id));
+    if (store.flag('uvOn')) ctx.toggleUV();
+    g('F01');
+    await wait(150);
+    const poem = () => document.querySelector('.poem')?.textContent || '';
+    add('白光下詩句缺三個主詞', !/[✦☀☾]/.test(poem()), poem());
+    tray().find((c) => c.dataset.item === 'uv-lamp')?.click();
+    await wait(80);
+    add('打開 UV 燈就讀得到', /✦.*☀.*☾/.test(poem()), poem());
+    ctx.panel.close();
+
+    // ── 隱形字跡：不擋主線的收集 ──
+    const { INKS } = await import('/js/world/uv.js');
+    INKS.forEach((ink) => ctx.world.uv.onMark(ink));
+    ctx.world.uv.onMark(INKS[0]);
+    add('五處字跡只各算一次', INKS.length === 5 && store.flag('uvMarks').length === 5);
+
     // ── 隨時可以切回引導 ──
     store.setGuide('guided');
     add('切換成引導後文案變直接', store.pick('A', 'B') === 'B' && store.hintWait('S03') === 0);

@@ -29,6 +29,24 @@ function makeNoiseBuffer(ctx, seconds = 2) {
   return buf;
 }
 
+/** 木造小房間的殘響：指數衰減噪音，前段密、後段悶 */
+function makeRoomIR(ctx, seconds = 1.5) {
+  const len = Math.floor(ctx.sampleRate * seconds);
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const n = (Math.random() * 2 - 1) * Math.pow(1 - t, 3.4);
+      const k = 0.55 - t * 0.42;            // 越後面高頻越少
+      lp += (n - lp) * k;
+      d[i] = lp;
+    }
+  }
+  return buf;
+}
+
 export const audio = {
   ctx: null,
   master: null,
@@ -51,6 +69,13 @@ export const audio = {
     comp.threshold.value = -12;
     comp.ratio.value = 6;
     this.master.connect(comp).connect(this.ctx.destination);
+    // 所有聲音都分一點進房間殘響，聽起來才像在同一個空間裡
+    const send = this.ctx.createGain();
+    send.gain.value = 0.32;
+    const verb = this.ctx.createConvolver();
+    verb.buffer = makeRoomIR(this.ctx);
+    this.master.connect(send).connect(verb).connect(comp);
+    this.spots = new Map();
     this.noise = makeNoiseBuffer(this.ctx, 2.5);
     return this.ctx;
   },
@@ -85,6 +110,37 @@ export const audio = {
     bus.gain.setValueAtTime(bus.gain.value, t);
     bus.gain.linearRampToValueAtTime(to, t + seconds);
     if (disconnect) setTimeout(() => { try { bus.disconnect(); } catch { /* 已斷開 */ } }, seconds * 1000 + 80);
+  },
+
+  // ── 空間音：聲音從它真正的位置傳來 ─────────────────────────
+  /** 取得（或建立）房間裡某個位置的發聲點，可當作 out 傳給任何音效 */
+  spot(id, [x, y, z]) {
+    const ctx = this.init();
+    if (!ctx) return null;
+    if (this.spots.has(id)) return this.spots.get(id);
+    const p = ctx.createPanner();
+    p.panningModel = 'equalpower';
+    p.distanceModel = 'inverse';
+    p.refDistance = 2.2;
+    p.rolloffFactor = 0.7;
+    if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; }
+    else p.setPosition(x, y, z);
+    p.connect(this.master);
+    this.spots.set(id, p);
+    return p;
+  },
+
+  /** 每幀更新耳朵的位置與朝向 */
+  setListener(pos, fwd) {
+    const l = this.ctx?.listener;
+    if (!l) return;
+    if (l.positionX) {
+      l.positionX.value = pos.x; l.positionY.value = pos.y; l.positionZ.value = pos.z;
+      l.forwardX.value = fwd.x; l.forwardY.value = fwd.y; l.forwardZ.value = fwd.z;
+    } else {
+      l.setPosition(pos.x, pos.y, pos.z);
+      l.setOrientation(fwd.x, fwd.y, fwd.z, 0, 1, 0);
+    }
   },
 
   /** 觸控裝置的震動回饋（不支援就安靜略過） */
@@ -144,6 +200,34 @@ export const audio = {
   click() { this.tone({ freq: 660, dur: 0.07, gain: 0.075, type: 'square', filter: { freq: 2200 } }); },
   softClick() { this.tone({ freq: 320, dur: 0.09, gain: 0.05, type: 'sine' }); },
 
+  /** 木地板腳步；偶爾有一塊會吱一聲 */
+  footstep(heavy = false) {
+    if (!this.ctx) return;
+    this.stepSide = !this.stepSide;
+    const g = (heavy ? 0.085 : 0.055) * (0.8 + Math.random() * 0.4);
+    this.noiseBurst({ dur: 0.08, gain: g, freq: this.stepSide ? 210 : 260, type: 'lowpass' });
+    this.tone({ freq: (this.stepSide ? 74 : 82) + Math.random() * 6, dur: 0.1, gain: g * 0.9, type: 'sine' });
+    if (Math.random() < 0.07) {
+      this.tone({ freq: 190 + Math.random() * 90, dur: 0.22, gain: 0.012, type: 'sawtooth', filter: { type: 'bandpass', freq: 900, q: 7 }, at: 0.05 });
+    }
+  },
+
+  /** 棘輪：轉動燈罩、鏡架 */
+  ratchet(out = null) { this.noiseBurst({ dur: 0.028, gain: 0.05, freq: 2300, q: 3, out }); },
+
+  /** 大型開關：一盞工作燈接通 */
+  breaker(out = null) {
+    this.noiseBurst({ dur: 0.07, gain: 0.3, freq: 900, q: 0.7, out });
+    this.tone({ freq: 62, dur: 0.5, gain: 0.2, type: 'sine', out });
+    this.tone({ freq: 120, dur: 1.3, gain: 0.018, type: 'sawtooth', filter: { freq: 500 }, at: 0.05, out });
+  },
+
+  /** 紫光照出字跡 */
+  whisper() {
+    this.noiseBurst({ dur: 1.1, gain: 0.03, freq: 3200, q: 1.4 });
+    [0, 7, 11].forEach((s, i) => this.tone({ freq: noteFreq(s + 10), dur: 1.4, gain: 0.03, type: 'sine', attack: 0.2, at: i * 0.12 }));
+  },
+
   success() {
     [0, 4, 7, 12].forEach((s, i) => this.tone({
       freq: noteFreq(s + 3), dur: 1.1, gain: 0.12, type: 'triangle', at: i * 0.075
@@ -155,9 +239,9 @@ export const audio = {
     this.tone({ freq: 109, dur: 0.42, gain: 0.1, type: 'square', filter: { freq: 300 }, at: 0.04 });
   },
 
-  latch() {
-    this.noiseBurst({ dur: 0.11, gain: 0.2, freq: 2600, q: 0.8 });
-    this.tone({ freq: 165, dur: 0.22, gain: 0.12, type: 'square', filter: { freq: 700 }, at: 0.02 });
+  latch(out = null) {
+    this.noiseBurst({ dur: 0.11, gain: 0.2, freq: 2600, q: 0.8, out });
+    this.tone({ freq: 165, dur: 0.22, gain: 0.12, type: 'square', filter: { freq: 700 }, at: 0.02, out });
   },
 
   drawer() {
@@ -204,9 +288,9 @@ export const audio = {
   },
 
   /** 依序播放鐘聲，回傳 Promise 供 UI 等待 */
-  playBellSequence(sequence, interval = 0.62) {
+  playBellSequence(sequence, interval = 0.62, outOf = () => null) {
     this.init();
-    sequence.forEach((n, i) => this.bell(n - 1, { at: i * interval }));
+    sequence.forEach((n, i) => this.bell(n - 1, { at: i * interval, out: outOf(n - 1) }));
     return new Promise((r) => setTimeout(r, sequence.length * interval * 1000 + 300));
   },
 
@@ -220,18 +304,18 @@ export const audio = {
     }
   },
 
-  phoneRing(times = 2) {
+  phoneRing(times = 2, out = null) {
     for (let n = 0; n < times; n++) {
       const base = n * 1.6;
       for (let i = 0; i < 14; i++) {
-        this.tone({ freq: i % 2 ? 1060 : 1400, dur: 0.05, gain: 0.09, type: 'sine', at: base + i * 0.05 });
+        this.tone({ freq: i % 2 ? 1060 : 1400, dur: 0.05, gain: 0.09, type: 'sine', at: base + i * 0.05, out });
       }
     }
     return new Promise((r) => setTimeout(r, times * 1600));
   },
 
   /** 合成「人聲」：不是語音合成，而是有年齡感的說話律動，搭配字幕 */
-  speak(voiceIndex = 1, seconds = 1.6) {
+  speak(voiceIndex = 1, seconds = 1.6, out = null) {
     const ctx = this.init();
     if (!ctx) return;
     const spec = VOICE_SPECS[voiceIndex % VOICE_SPECS.length];
@@ -261,7 +345,7 @@ export const audio = {
 
     osc.connect(bq);
     osc2.connect(bq);
-    bq.connect(g).connect(this.master);
+    bq.connect(g).connect(out || this.master);
     osc.start(t); osc2.start(t);
     osc.stop(t + seconds + 0.2); osc2.stop(t + seconds + 0.2);
     // 留聲機底噪

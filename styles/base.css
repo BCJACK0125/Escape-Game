@@ -81,7 +81,7 @@ body.uv-on::before {
   inset: 0;
   pointer-events: none;
   z-index: 3;
-  background: radial-gradient(ellipse at center, rgba(122, 77, 255, 0.16), rgba(30, 12, 60, 0.42));
+  background: radial-gradient(ellipse at center, rgba(122, 77, 255, 0.05), rgba(24, 10, 52, 0.34));
   mix-blend-mode: screen;
 }
 body.mode-silence::before {

@@ -43,26 +43,25 @@ const ok = await withPage(8863, async (page, errors) => {
     // ── G02 日誌差異 ──
     r = await goAndTap('automaton-journal');
     step('接下排練日誌', r.ok && ctx.panel.id === 'G02', `準心對到 ${r.hovered}`);
-    const col3 = [...document.querySelectorAll('.journal-col')][2];
-    const tokens = [...(col3?.querySelectorAll('.journal-token') || [])];
-    // 先點一句三份都一樣的，確認會被明確告知
-    tokens[0]?.click();
+    // 先選一份和照片對不上的，確認會被明確告知
+    domClick('.draft[data-draft="a"] .draft-pick');
     await wait(250);
-    step('點到沒改過的句子會被告知', /三份都一樣/.test(document.querySelector('.panel-status')?.textContent || ''),
+    step('選錯稿子會被告知和照片對不上', !store.isDone('G02') && /和照片對不上/.test(document.querySelector('.panel-status')?.textContent || ''),
       document.querySelector('.panel-status')?.textContent || '');
-    for (const tk of tokens) { tk.click(); await wait(140); }
+    domClick('.draft[data-draft="c"] .draft-pick');
     await waitFor(() => store.isDone('G02'), 4000);
-    step('找出三處改字（G02）', store.isDone('G02'), store.hasClue('journal-diff') ? '已記下椅左傘開鏡斜' : '沒記下');
+    step('用半張照片認出真正的那一份（G02）', store.isDone('G02'), store.hasClue('journal-diff') ? '已記下椅左傘開鏡斜' : '沒記下');
     await wait(2200);
     if (ctx.panel.isOpen) ctx.panel.close();
 
     // ── G03 還原布景 ──
     step('地面出現三個道具的輪廓', true, '（G02 完成後顯示）');
-    for (const id of ['prop-chair', 'prop-umbrella', 'prop-mirror']) {
-      r = await goAndTap(id);
+    for (const [id, taps] of [['prop-chair', 3], ['prop-umbrella', 1], ['prop-mirror', 2]]) {
+      r = await goAndTap(id, taps);
       if (!r.ok) note(`${id} 準心對到 ${r.hovered}`);
       await wait(200);
     }
+    await waitFor(() => store.isDone('G03'), 3000);
     step('把椅傘鏡調成日誌寫的姿態（G03）', store.isDone('G03'), JSON.stringify(ctx.world.stage.state));
     step('聚光燈與圓點亮起', ctx.world.room.spot.intensity > 0 && ctx.world.stage.markerGroup.visible);
     await wait(6800);
@@ -163,7 +162,7 @@ const ok = await withPage(8863, async (page, errors) => {
     await quickTap(t1, '右幕繩');
     const bowed = await waitFor(() => store.isDone('F03'), 20000);
     step('兩條幕繩同時受力完成謝幕（F03）', bowed);
-    await waitFor(() => store.state.ending, 12000);
+    await waitFor(() => store.state.ending, 25000);
     // 謝幕後先播尾聲片（模擬玩家會按「跳到結算」），再出現結局卡
     await waitFor(() => /揭幕/.test(document.getElementById('screen')?.textContent || ''), 30000);
     step('出現結局卡', /揭幕/.test(document.getElementById('screen')?.textContent || ''),
